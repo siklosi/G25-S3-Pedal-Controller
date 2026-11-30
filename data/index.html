@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>G25 S3 Pedal Config</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="/chart.umd.min.js"></script>
     <style>
         :root {
             --bg-color: #0b0e14;
@@ -449,6 +449,19 @@
                                 File</button>
                             <input type="file" id="fileInput" style="display:none" onchange="handleFileSelect(event)">
                         </div>
+
+                        <div style="margin-top:20px; border-top:1px solid var(--border); padding-top:15px;">
+                            <h3>Wireless Update (OTA)</h3>
+                            <p style="font-size:12px; color:var(--text-mute); margin-top:0;">Upload firmware.bin or littlefs.bin</p>
+                            <div style="display:flex; flex-direction:column; gap:8px;">
+                                <input type="file" id="otaFile" accept=".bin" style="font-size:12px; color:var(--text-mute);">
+                                <button id="btnOtaUpload" class="btn btn-outline" onclick="startOtaUpload()" style="width:100%;">Upload & Flash</button>
+                                <div id="otaProgressWrapper" style="display:none; background:#1e293b; height:12px; border-radius:6px; overflow:hidden;">
+                                    <div id="otaProgressBar" style="height:100%; width:0%; background:var(--accent); transition:width 0.2s;"></div>
+                                </div>
+                                <span id="otaStatusText" style="font-size:12px; color:var(--text-mute);"></span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -654,6 +667,7 @@
                 document.getElementById(pedal + 'Max').value = val;
                 state[pedal].max = val;
             }
+            triggerLiveUpdate();
         }
 
         function applyPreset(type) {
@@ -667,9 +681,9 @@
 
         function bindInputs() {
             ['gas', 'brake', 'clutch'].forEach(p => {
-                document.getElementById(p + 'Min').onchange = (e) => state[p].min = parseInt(e.target.value);
-                document.getElementById(p + 'Max').onchange = (e) => state[p].max = parseInt(e.target.value);
-                document.getElementById(p + 'Inverted').onchange = (e) => state[p].inverted = e.target.checked;
+                document.getElementById(p + 'Min').onchange = (e) => { state[p].min = parseInt(e.target.value); triggerLiveUpdate(); };
+                document.getElementById(p + 'Max').onchange = (e) => { state[p].max = parseInt(e.target.value); triggerLiveUpdate(); };
+                document.getElementById(p + 'Inverted').onchange = (e) => { state[p].inverted = e.target.checked; triggerLiveUpdate(); };
             });
             const updateTabState = () => {
                 const s = state[currentTab];
@@ -679,6 +693,7 @@
                 s.ceil = parseInt(document.getElementById('inpCeil').value);
                 document.getElementById('lblSmooth').innerText = s.smooth;
                 document.getElementById('lblCeil').innerText = s.ceil;
+                triggerLiveUpdate();
             };
             document.getElementById('inpDzStart').onchange = updateTabState;
             document.getElementById('inpDzEnd').onchange = updateTabState;
@@ -733,6 +748,56 @@
                 } catch (e) { }
             };
             r.readAsText(f);
+        }
+
+        // OTA UPDATE
+        async function startOtaUpload() {
+            const fileInput = document.getElementById('otaFile');
+            const file = fileInput.files[0];
+            if (!file) return alert("Please select a .bin file");
+
+            const btn = document.getElementById('btnOtaUpload');
+            const progressWrapper = document.getElementById('otaProgressWrapper');
+            const progressBar = document.getElementById('otaProgressBar');
+            const statusText = document.getElementById('otaStatusText');
+
+            btn.disabled = true;
+            progressWrapper.style.display = 'block';
+            progressBar.style.width = '0%';
+            statusText.innerText = "Uploading " + file.name + "...";
+
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", "/update", true);
+
+            xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable) {
+                    const pct = Math.round((e.loaded / e.total) * 100);
+                    progressBar.style.width = pct + '%';
+                    statusText.innerText = `Uploading: ${pct}%`;
+                }
+            };
+
+            xhr.onload = () => {
+                if (xhr.status === 200 && xhr.responseText.includes("OK")) {
+                    progressBar.style.background = "var(--success)";
+                    statusText.innerText = "Success! Rebooting... Reloading page in 6s";
+                    setTimeout(() => location.reload(), 6000);
+                } else {
+                    progressBar.style.background = "var(--danger)";
+                    statusText.innerText = "Update Failed: " + xhr.responseText;
+                    btn.disabled = false;
+                }
+            };
+
+            xhr.onerror = () => {
+                progressBar.style.background = "var(--danger)";
+                statusText.innerText = "Upload Error!";
+                btn.disabled = false;
+            };
+
+            const formData = new FormData();
+            formData.append("update", file, file.name);
+            xhr.send(formData);
         }
 
         // DEVICE PROFILES
@@ -965,29 +1030,6 @@
             refreshAllInputs();
             bindInputs(); // Must call this to attach state-updating logic!
         });
-
-        // Override bindInputs just in case, but actually we did it above
-        function bindInputs() {
-            ['gas', 'brake', 'clutch'].forEach(p => {
-                document.getElementById(p + 'Min').onchange = (e) => { state[p].min = parseInt(e.target.value); triggerLiveUpdate(); };
-                document.getElementById(p + 'Max').onchange = (e) => { state[p].max = parseInt(e.target.value); triggerLiveUpdate(); };
-                document.getElementById(p + 'Inverted').onchange = (e) => { state[p].inverted = e.target.checked; triggerLiveUpdate(); };
-            });
-            const updateTabState = () => {
-                const s = state[currentTab];
-                s.dzStart = parseInt(document.getElementById('inpDzStart').value);
-                s.dzEnd = parseInt(document.getElementById('inpDzEnd').value);
-                s.smooth = parseInt(document.getElementById('inpSmooth').value);
-                s.ceil = parseInt(document.getElementById('inpCeil').value);
-                document.getElementById('lblSmooth').innerText = s.smooth;
-                document.getElementById('lblCeil').innerText = s.ceil;
-                triggerLiveUpdate();
-            };
-            document.getElementById('inpDzStart').onchange = updateTabState;
-            document.getElementById('inpDzEnd').onchange = updateTabState;
-            document.getElementById('inpSmooth').oninput = updateTabState;
-            document.getElementById('inpCeil').oninput = updateTabState;
-        }
 
         if (location.hostname) {
             connectWS();

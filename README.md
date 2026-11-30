@@ -11,20 +11,25 @@ A modern ESP32-S3 based USB game controller for Logitech G25 pedals featuring we
 
 ## ✨ Features
 
-- **USB HID Game Controller** - Works as a native joystick with 3 axes (Gas/Brake/Clutch)
+- **USB HID Game Controller** - Works as a native joystick with 3 axes (Gas/Brake/Clutch) with full 12-bit (0-4095) resolution
+- **Atomic USB Reports** - All axes bundled in single synchronized USB HID reports with zero inter-axis skew
+- **Dedicated Dual-Core Processing** - Sensor loop pinned to Core 0 at high priority for uninterrupted 1000Hz polling
 - **Web-Based Configuration** - Modern, responsive interface accessible via WiFi
+- **100% Offline Capable** - Self-contained Chart.js bundled in LittleFS for reliable AP-mode tuning without internet
+- **Wireless OTA Updates** - Flash new firmware or filesystem images directly from your browser or PlatformIO
 - **Real-Time Monitoring** - Live pedal position visualization with raw and processed values
-- **Live Configuration** - All settings (deadzones, curves, smoothing) are applied instantly in RAM for real-time tuning
+- **Live Configuration** - All settings (deadzones, curves, smoothing) are applied instantly in RAM via mutex
 - **Persistent Storage** - Explicit "Save to Flash" required to store settings permanently across reboots
 - **Custom Response Curves** - 11-point adjustable curves with visual editor
+- **Pre-Curve Signal Filtering** - Exponential moving average filter applied before non-linear curves to eliminate noise amplification
 - **Curve Presets** - Linear, Progressive, S-Shape, and Aggressive profiles
 - **Custom Curve Slots** - Save up to 4 custom curves per pedal
 - **Profile Management** - Save/load complete configurations with device storage
 - **Profile Import/Export** - Backup configurations to PC as JSON files
 - **Advanced Calibration** - Min/max calibration, deadzone control, axis inversion
 - **Smoothing & Limiting** - Configurable output smoothing and ceiling adjustments
-- **WiFiManager** - Easy WiFi setup with captive portal
-- **WebSocket Live Data** - 20Hz real-time pedal data streaming
+- **WiFiManager with Offline Guard** - Easy captive portal setup with automatic timeout so pedals boot offline immediately
+- **WebSocket Live Data** - 20Hz real-time pedal data streaming with zero heap allocation
 
 ## 🛠️ Hardware Requirements
 
@@ -263,17 +268,21 @@ Example progressive curve:
 
 ## 🔄 Updating Firmware
 
-### Preserve Configuration
-Configurations are stored in LittleFS and survive firmware updates (but not filesystem uploads).
+### Wireless Updates (OTA) - Recommended
+Once the firmware is flashed, you never need to connect a programming cable or open the pedal housing again:
 
-```bash
-# Update firmware only (keeps config)
-pio run --target upload
+1. **Via Web Browser:**
+   - Navigate to `http://[ESP32_IP]/`
+   - Scroll down to the **Wireless Update (OTA)** card
+   - Select `.pio/build/esp32-s3-n16r8/firmware.bin` or `littlefs.bin`
+   - Click **Upload & Flash** (device flashes and auto-reboots in ~5 seconds)
 
-# Update both firmware and filesystem (erases config)
-pio run --target uploadfs
-pio run --target upload
-```
+2. **Via PlatformIO (ArduinoOTA):**
+   ```bash
+   pio run --target upload --upload-port <ESP32_IP>
+   ```
+
+### Updating via USB Cable
 
 **Backup before filesystem update:**
 1. Export profiles using "Export File" feature

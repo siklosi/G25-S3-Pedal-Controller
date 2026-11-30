@@ -46,9 +46,12 @@ void Pedal::update() {
       clampedRaw = end;
   }
 
-  // Protect against zero range
-  if (start == end)
+  // Protect against zero or inverted range from extreme deadzones
+  if (!isReversed && end <= start) {
     end = start + 1;
+  } else if (isReversed && end >= start) {
+    end = start - 1;
+  }
 
   // 3. Map to 0-1000 (0.0% to 100.0%) for Curve lookup
   // map() handles start > end correctly
@@ -62,15 +65,30 @@ void Pedal::update() {
     inputScaled = 1000 - inputScaled;
   }
 
-  // 4. Apply Curve
+  // 4. Apply Smoothing (Low Pass Filter) BEFORE non-linear curve lookup
+  // This prevents steep curve gradients from amplifying raw ADC noise
+  float alpha = 1.0f;
+  if (_config.smoothing > 0) {
+    int s = constrain(_config.smoothing, 0, 98);
+    alpha = 1.0f - (s / 100.0f);
+  }
+
+  if (!_filterInit) {
+    _filteredInput = (float)inputScaled;
+    _filterInit = true;
+  } else {
+    _filteredInput = (_filteredInput * (1.0f - alpha)) + ((float)inputScaled * alpha);
+  }
+
+  int smoothInput = (int)constrain(_filteredInput, 0.0f, 1000.0f);
+
+  // 5. Apply Curve
   // Curve points are 0..100 percentages. We interpolate between them.
   // curvePoints has 11 entries: 0%, 10%, ... 100% input
-
-  int index = inputScaled / 100;
-  int remainder = inputScaled % 100;
+  int index = smoothInput / 100;
+  int remainder = smoothInput % 100;
 
   if (index >= 10) {
-    // 100% input case
     index = 9;
     remainder = 100;
   }
@@ -83,42 +101,12 @@ void Pedal::update() {
 
   float interpolated = valP1 + ((valP2 - valP1) * (remainder / 100.0f));
 
-  // interpolated is 0.0 - 100.0 (percentage)
-
-  // 5. Apply Output Ceiling
-  // If outputCeiling is 80, we scale 0-100 to 0-80? Or do we clip?
-  // "Limiter" usually means clip, but for racing, re-scaling range is often
-  // better so you still have full pedal travel. However, brake limit usually
-  // means "I press 100% physically but game sees 80%". Wait, usually it's "I
-  // want 100% game signal at 80% pressure". That's what calibration Min/Max is
-  // for. "Output Limiter" as requested (cap max output) usually means "Don't
-  // ever send more than 80% to game". This is useful if a car locks up easily.
-  // So we Clip or Rescale. Let's CLIP. If result > ceiling, result = ceiling.
+  // 6. Apply Output Ceiling (Limiter)
   if (interpolated > _config.outputCeiling)
     interpolated = (float)_config.outputCeiling;
 
-  // 6. Scale to Final Output 0-4095
-  float targetOutput = interpolated * 40.95f;
-
-  // 7. Apply Smoothing (Low Pass Filter)
-  // _config.smoothing is 0-99.
-  // alpha = 1.0 means no filtering (take new value). alpha = 0.01 means mostly
-  // old value. Map smoothing 0 (alpha 1.0) -> 90 (alpha 0.1) -> 99 (alpha 0.01)
-
-  float alpha = 1.0f;
-  if (_config.smoothing > 0) {
-    // Simple mapping: alpha = 1.0 - (smoothing / 100.0)
-    // if smoothing 90, alpha = 0.1
-    // if smoothing 0, alpha = 1.0
-    // Limit max smoothing to prevent freeze
-    int s = constrain(_config.smoothing, 0, 98);
-    alpha = 1.0f - (s / 100.0f);
-  }
-
-  // Initialize if first run or huge jump? No, standard EMA
-  _filteredValue = (_filteredValue * (1.0f - alpha)) + (targetOutput * alpha);
-
-  _currentOutput = (int)_filteredValue;
+  // 7. Scale to Final Output 0-4095
+  _currentOutput = (int)constrain(interpolated * 40.95f, 0.0f, 4095.0f);
 }
 
 int Pedal::getOutput() { return _currentOutput; }

@@ -38,7 +38,8 @@ private:
     PedalConfig _config;
     
     // Filtering
-    float _filteredValue = 0;
+    float _filteredInput = 0;
+    bool _filterInit = false;
     
     // Processing
     int applyCurve(int inputPercentage);

@@ -1,7 +1,9 @@
 #include "Pedal.h"
 #include <ArduinoJson.h>
+#include <ArduinoOTA.h>
 #include <Joystick_ESP32S2.h>
 #include <LittleFS.h>
+#include <Update.h>
 #include <USB.h>
 #include <WebServer.h>
 #include <WebSocketsServer.h>
@@ -41,6 +43,7 @@ Pedal pedalClutch(PIN_CLUTCH, 2);
 // Threading
 TaskHandle_t TaskSensorHandle;
 QueueHandle_t qPedalData;
+SemaphoreHandle_t configMutex = NULL;
 
 // Output to HID: Verified in TaskSensor
 int customCurves[4][11] = {{0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100},
@@ -200,17 +203,22 @@ void TaskSensor(void *pvParameters) {
   pedalGas.begin();
   pedalBrake.begin();
   pedalClutch.begin();
-  // Joystick.begin(); // Moved to setup()
 
   for (;;) {
-    pedalGas.update();
-    pedalBrake.update();
-    pedalClutch.update();
+    if (configMutex == NULL ||
+        xSemaphoreTake(configMutex, (TickType_t)2) == pdTRUE) {
+      pedalGas.update();
+      pedalBrake.update();
+      pedalClutch.update();
+      if (configMutex != NULL) {
+        xSemaphoreGive(configMutex);
+      }
+    }
 
-    Joystick.setXAxis(map(pedalGas.getOutput(), 0, 4095, 0, 1023));
-    Joystick.setYAxis(map(pedalBrake.getOutput(), 0, 4095, 0, 1023));
-    Joystick.setZAxis(map(pedalClutch.getOutput(), 0, 4095, 0, 1023));
-    // Joystick.sendState(); // Auto-send is default in library
+    Joystick.setXAxis(pedalGas.getOutput());
+    Joystick.setYAxis(pedalBrake.getOutput());
+    Joystick.setZAxis(pedalClutch.getOutput());
+    Joystick.sendState(); // Single atomic USB HID report per cycle
 
     static unsigned long lastUI = 0;
     if (millis() - lastUI > 30) {
@@ -247,7 +255,8 @@ void handleConfigPost() {
       debugGasMin = doc["gas"]["min"];
     }
 
-    vTaskSuspend(TaskSensorHandle);
+    if (configMutex != NULL)
+      xSemaphoreTake(configMutex, portMAX_DELAY);
 
     // Save Custom Curves if present
     JsonArray customs = doc["customs"];
@@ -262,6 +271,8 @@ void handleConfigPost() {
     }
 
     applyConfigDoc(doc);
+    if (configMutex != NULL)
+      xSemaphoreGive(configMutex);
 
     bool persistent = true;
     if (server.hasArg("persistent") && server.arg("persistent") == "false") {
@@ -272,7 +283,6 @@ void handleConfigPost() {
     if (persistent) {
       saved = saveConfig();
     }
-    vTaskResume(TaskSensorHandle);
 
     // Construct response
     String resp = "{\"status\":\"";
@@ -347,6 +357,18 @@ void handleDebug() {
   server.send(200, "application/json", out);
 }
 
+// Helper to sanitize profile names and prevent path traversal
+String sanitizeProfileName(String name) {
+  int lastSlash = name.lastIndexOf('/');
+  if (lastSlash >= 0)
+    name = name.substring(lastSlash + 1);
+  name.replace("\\", "");
+  name.replace("..", "");
+  if (!name.endsWith(".json"))
+    name += ".json";
+  return name;
+}
+
 // --- PROFILES API ---
 // GET /api/profiles/list
 void handleProfilesList() {
@@ -363,10 +385,10 @@ void handleProfilesList() {
   File file = root.openNextFile();
   while (file) {
     String name = file.name();
+    int lastSlash = name.lastIndexOf('/');
+    if (lastSlash >= 0)
+      name = name.substring(lastSlash + 1);
     if (name.endsWith(".json")) {
-      // remove extension for display?
-      // name is usually "/profiles/foo.json" or just "foo.json" depending on
-      // lib version Let's just send filename
       arr.add(name);
     }
     file = root.openNextFile();
@@ -380,11 +402,7 @@ void handleProfilesList() {
 void handleProfileSave() {
   if (!server.hasArg("name"))
     return server.send(400);
-  String name = server.arg("name");
-  // sanitize
-  name.replace("/", "");
-  if (!name.endsWith(".json"))
-    name += ".json";
+  String name = sanitizeProfileName(server.arg("name"));
   String path = "/profiles/" + name;
 
   // Get current config
@@ -405,9 +423,7 @@ void handleProfileSave() {
 void handleProfileLoad() {
   if (!server.hasArg("name"))
     return server.send(400);
-  String name = server.arg("name");
-  if (!name.endsWith(".json"))
-    name += ".json";
+  String name = sanitizeProfileName(server.arg("name"));
   String path = "/profiles/" + name;
 
   if (!LittleFS.exists(path))
@@ -419,10 +435,12 @@ void handleProfileLoad() {
     DeserializationError err = deserializeJson(doc, f);
     f.close();
     if (!err) {
-      vTaskSuspend(TaskSensorHandle);
+      if (configMutex != NULL)
+        xSemaphoreTake(configMutex, portMAX_DELAY);
       applyConfigDoc(doc);
+      if (configMutex != NULL)
+        xSemaphoreGive(configMutex);
       saveConfig(); // Persist as active config
-      vTaskResume(TaskSensorHandle);
       server.send(200, "application/json", "{\"status\":\"loaded\"}");
       return;
     }
@@ -434,7 +452,7 @@ void handleProfileLoad() {
 void handleProfileDelete() {
   if (!server.hasArg("name"))
     return server.send(400);
-  String name = server.arg("name");
+  String name = sanitizeProfileName(server.arg("name"));
   String path = "/profiles/" + name;
   if (LittleFS.remove(path))
     server.send(200);
@@ -448,13 +466,15 @@ void setup() {
   delay(1000); // Give serial time to wake up
   Serial0.println("\n\n=== FIRMWARE BOOT START ===");
 
+  configMutex = xSemaphoreCreateMutex();
+
   // Init USB immediately so it enumerates before WiFi blocks
   logMsg("Initializing USB...");
   USB.begin();
-  Joystick.setXAxisRange(0, 1023);
-  Joystick.setYAxisRange(0, 1023);
-  Joystick.setZAxisRange(0, 1023);
-  Joystick.begin();
+  Joystick.setXAxisRange(0, 4095);
+  Joystick.setYAxisRange(0, 4095);
+  Joystick.setZAxisRange(0, 4095);
+  Joystick.begin(false); // Disable auto-send for single atomic USB report per cycle
   logMsg("USB Initialized.");
 
   if (LittleFS.begin(true)) {
@@ -476,16 +496,14 @@ void setup() {
 
   qPedalData = xQueueCreate(1, sizeof(PedalData));
 
-  xTaskCreatePinnedToCore(TaskSensor, "SensorTask", 4096, NULL, 1,
-                          &TaskSensorHandle, 1);
+  // Pin TaskSensor to Core 0 with high priority (5) for jitter-free 1000Hz polling
+  xTaskCreatePinnedToCore(TaskSensor, "SensorTask", 4096, NULL, 5,
+                          &TaskSensorHandle, 0);
 
-  // WiFi Setup
   // WiFi Setup (WiFiManager)
-  // wm.resetSettings(); // Unlock if you need to wipe during dev
+  wm.setConfigPortalTimeout(60); // 60s portal timeout so pedals boot offline immediately
+  wm.setConnectTimeout(15);      // 15s connection timeout
 
-  // Set non-blocking if we want pedals to work during partial connection fail,
-  // but for initial setup, blocking is safer to guarantee IP.
-  // We'll trust autoConnect to handle it.
   wm.setAPCallback([](WiFiManager *myWiFiManager) {
     Serial0.println("Entered config mode");
     Serial0.println(WiFi.softAPIP());
@@ -523,15 +541,70 @@ void setup() {
   server.on("/api/profiles/delete", HTTP_POST, handleProfileDelete);
   server.on("/api/debug", HTTP_GET, handleDebug);
 
+  // Web OTA Update handler (Firmware & LittleFS)
+  server.on(
+      "/update", HTTP_POST,
+      []() {
+        server.sendHeader("Connection", "close");
+        server.send(200, "text/plain", (Update.hasError()) ? "FAIL" : "OK");
+        delay(500);
+        ESP.restart();
+      },
+      []() {
+        HTTPUpload &upload = server.upload();
+        if (upload.status == UPLOAD_FILE_START) {
+          logMsg("OTA Web Update Start: " + upload.filename);
+          vTaskSuspend(TaskSensorHandle);
+          int cmd = (upload.filename.indexOf("littlefs") >= 0 ||
+                     upload.filename.indexOf("spiffs") >= 0)
+                        ? U_SPIFFS
+                        : U_FLASH;
+          if (!Update.begin(UPDATE_SIZE_UNKNOWN, cmd)) {
+            logMsg("Update.begin failed");
+          }
+        } else if (upload.status == UPLOAD_FILE_WRITE) {
+          if (Update.write(upload.buf, upload.currentSize) !=
+              upload.currentSize) {
+            logMsg("Update.write failed");
+          }
+        } else if (upload.status == UPLOAD_FILE_END) {
+          if (Update.end(true)) {
+            logMsg("OTA Update Success: " + String(upload.totalSize) +
+                   " bytes");
+          } else {
+            logMsg("OTA Update End failed");
+          }
+          vTaskResume(TaskSensorHandle);
+        }
+      });
+
   // Serve static files last
   server.serveStatic("/", LittleFS, "/");
 
   server.begin();
   webSocket.begin();
   webSocket.onEvent(handleSocket);
+
+  // Initialize ArduinoOTA for wireless PlatformIO flashing
+  ArduinoOTA.setHostname("g25-s3-pedals");
+  ArduinoOTA.onStart([]() {
+    vTaskSuspend(TaskSensorHandle);
+    String type = (ArduinoOTA.getCommand() == U_FLASH) ? "sketch" : "filesystem";
+    logMsg("ArduinoOTA Start: " + type);
+  });
+  ArduinoOTA.onEnd([]() {
+    logMsg("ArduinoOTA End");
+    vTaskResume(TaskSensorHandle);
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    vTaskResume(TaskSensorHandle);
+    logMsg("ArduinoOTA Error: " + String(error));
+  });
+  ArduinoOTA.begin();
 }
 
 void loop() {
+  ArduinoOTA.handle();
   server.handleClient();
   webSocket.loop();
 
@@ -540,15 +613,13 @@ void loop() {
     lastBroadcast = millis();
     PedalData d;
     if (xQueuePeek(qPedalData, &d, 0)) {
-      String json = "{";
-      json += "\"gas\":{\"r\":" + String(d.gasRaw) +
-              ",\"o\":" + String(d.gasOut) + "},";
-      json += "\"brake\":{\"r\":" + String(d.brakeRaw) +
-              ",\"o\":" + String(d.brakeOut) + "},";
-      json += "\"clutch\":{\"r\":" + String(d.clutchRaw) +
-              ",\"o\":" + String(d.clutchOut) + "}";
-      json += "}";
-      webSocket.broadcastTXT(json);
+      char jsonBuf[160];
+      snprintf(jsonBuf, sizeof(jsonBuf),
+               "{\"gas\":{\"r\":%d,\"o\":%d},\"brake\":{\"r\":%d,\"o\":%d},"
+               "\"clutch\":{\"r\":%d,\"o\":%d}}",
+               d.gasRaw, d.gasOut, d.brakeRaw, d.brakeOut, d.clutchRaw,
+               d.clutchOut);
+      webSocket.broadcastTXT(jsonBuf);
     }
   }
 }
