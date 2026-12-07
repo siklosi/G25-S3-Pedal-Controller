@@ -1,8 +1,10 @@
 #include "Pedal.h"
 #include <ArduinoJson.h>
 #include <ArduinoOTA.h>
+#include <ESPmDNS.h>
 #include <Joystick_ESP32S2.h>
 #include <LittleFS.h>
+#include <Preferences.h>
 #include <Update.h>
 #include <USB.h>
 #include <WebServer.h>
@@ -56,48 +58,123 @@ struct PedalData {
   int gasOut, brakeOut, clutchOut;
 };
 
+// --- AUTO CALIBRATION ---
+// While calActive is set the sensor task tracks the extremes every pedal
+// reaches, so the user can just press all three pedals a few times.
+volatile bool calActive = false;
+int calRest[3] = {0, 0, 0};                        // reading when Start was hit
+int calSeenMin[3] = {4095, 4095, 4095};
+int calSeenMax[3] = {0, 0, 0};
+// A real pedal sweep covers thousands of counts. Anything smaller is noise
+// (an unplugged sensor floats and can wander ~150 counts), so it is refused
+// instead of being written in as "full travel".
+const int CAL_MIN_SPAN = 1200;
+
+// --- WEB OTA CREDENTIALS ---
+// Change these before publishing your own build; they only guard the upload
+// endpoint (the rest of the UI stays open on the local network).
+const char *OTA_USER = "admin";
+const char *OTA_PASS = "g25ota";
+
 // WiFi Config
 // Managed by WiFiManager
 
 // --- CONFIGURATION ---
-// --- CONFIGURATION ---
 const char *configPath = "/config.json";
+const char *NVS_NS_CFG = "g25_cfg";
+const char *NVS_KEY_ACTIVE = "active";
+const char *NVS_NS_PROF = "g25_prof";
+const char *NVS_KEY_INDEX = "manifest";
+const int MAX_PROFILES = 16;
 bool fsMounted = false;
 
 // Forward declarations of helper functions
-void applyConfigDoc(const StaticJsonDocument<2048> &doc);
-void serializeConfigDoc(StaticJsonDocument<2048> &doc);
+void applyConfigDoc(const JsonDocument &doc);
+void serializeConfigDoc(JsonDocument &doc);
+bool saveConfig();
 
 void loadConfig() {
-  if (!fsMounted) {
-    logMsg("FS not mounted, skipping loadConfig");
-    return;
+  Preferences prefs;
+  prefs.begin(NVS_NS_CFG, true);
+  String activeJson = prefs.getString(NVS_KEY_ACTIVE, "");
+  prefs.end();
+
+  if (activeJson.length() > 0) {
+    DynamicJsonDocument doc(4096);
+    DeserializationError err = deserializeJson(doc, activeJson);
+    if (!err) {
+      applyConfigDoc(doc);
+      logMsg("Config loaded from NVS");
+      return;
+    }
+    logMsg("NVS JSON Deserialize error: " + String(err.c_str()));
   }
-  if (!LittleFS.exists(configPath)) {
-    logMsg("Config file not found: " + String(configPath));
-    return;
-  }
-  File f = LittleFS.open(configPath, "r");
-  if (!f) {
-    logMsg("Failed to open config file for reading");
+
+  // One-time migration from LittleFS /config.json if present
+  if (!fsMounted || !LittleFS.exists(configPath)) {
+    logMsg("No config in NVS or LittleFS, using defaults");
     return;
   }
 
-  StaticJsonDocument<2048> doc;
+  File f = LittleFS.open(configPath, "r");
+  if (!f) {
+    logMsg("Failed to open LittleFS config for migration");
+    return;
+  }
+
+  DynamicJsonDocument doc(4096);
   DeserializationError err = deserializeJson(doc, f);
   f.close();
 
   if (err) {
-    logMsg("JSON Deserialize error: " + String(err.c_str()));
+    logMsg("LittleFS JSON Deserialize error: " + String(err.c_str()));
     return;
   }
-  logMsg("Config loaded successfully");
 
-  // Load Custom Curves
-  JsonArray customs = doc["customs"];
+  applyConfigDoc(doc);
+  if (saveConfig()) {
+    logMsg("Migrated /config.json from LittleFS to NVS");
+  }
+}
+
+bool saveConfig() {
+  DynamicJsonDocument doc(4096);
+  if (configMutex != NULL)
+    xSemaphoreTake(configMutex, portMAX_DELAY);
+  serializeConfigDoc(doc);
+  if (configMutex != NULL)
+    xSemaphoreGive(configMutex);
+
+  String out;
+  if (serializeJson(doc, out) == 0) {
+    logMsg("FAILED to serialize config JSON");
+    return false;
+  }
+
+  Preferences prefs;
+  if (!prefs.begin(NVS_NS_CFG, false)) {
+    logMsg("FAILED to open NVS namespace for writing");
+    return false;
+  }
+  size_t written = prefs.putString(NVS_KEY_ACTIVE, out);
+  prefs.end();
+  wm.process(); // Keep WiFi alive
+
+  if (written == 0) {
+    logMsg("FAILED to write config to NVS");
+    return false;
+  }
+
+  logMsg("Config saved to NVS.");
+  return true;
+}
+
+// Helper to apply JSON to Pedals and custom curves
+void applyConfigDoc(const JsonDocument &doc) {
+  JsonArrayConst customs = doc["customs"];
   if (!customs.isNull() && customs.size() == 4) {
     for (int i = 0; i < 4; i++) {
-      JsonArray pts = customs[i];
+      JsonArrayConst pts = customs[i];
       if (!pts.isNull() && pts.size() == 11) {
         for (int j = 0; j < 11; j++)
           customCurves[i][j] = pts[j];
@@ -105,39 +182,6 @@ void loadConfig() {
     }
   }
 
-  // Load Config
-
-  applyConfigDoc(doc);
-}
-
-bool saveConfig() {
-  if (!fsMounted)
-    return false;
-  StaticJsonDocument<2048> doc;
-  serializeConfigDoc(doc);
-
-  // Verify file open
-  File f = LittleFS.open(configPath, "w");
-  if (!f) {
-    logMsg("FAILED to open config file for writing");
-    return false;
-  }
-
-  if (serializeJson(doc, f) == 0) {
-    logMsg("FAILED to write JSON content");
-    f.close();
-    return false;
-  }
-
-  f.close();
-  wm.process(); // Keep WiFi alive
-
-  logMsg("Config saved successfully.");
-  return true;
-}
-
-// Helper to apply JSON to Pedals
-void applyConfigDoc(const StaticJsonDocument<2048> &doc) {
   auto loadOne = [](Pedal &p, JsonVariantConst obj) {
     PedalConfig c = p.getConfig();
     if (obj.containsKey("min"))
@@ -154,6 +198,8 @@ void applyConfigDoc(const StaticJsonDocument<2048> &doc) {
       c.smoothing = obj["smooth"];
     if (obj.containsKey("ceil"))
       c.outputCeiling = obj["ceil"];
+    if (obj.containsKey("autoZero"))
+      c.autoZero = obj["autoZero"];
     JsonArrayConst curve = obj["curve"];
     if (!curve.isNull() && curve.size() == 11) {
       for (int i = 0; i < 11; i++)
@@ -170,7 +216,7 @@ void applyConfigDoc(const StaticJsonDocument<2048> &doc) {
 }
 
 // Helper to serialize Pedals to JSON
-void serializeConfigDoc(StaticJsonDocument<2048> &doc) {
+void serializeConfigDoc(JsonDocument &doc) {
   auto saveOne = [](Pedal &p, JsonObject obj) {
     PedalConfig c = p.getConfig();
     obj["min"] = c.min;
@@ -180,6 +226,7 @@ void serializeConfigDoc(StaticJsonDocument<2048> &doc) {
     obj["inverted"] = c.inverted;
     obj["smooth"] = c.smoothing;
     obj["ceil"] = c.outputCeiling;
+    obj["autoZero"] = c.autoZero;
     JsonArray curve = obj.createNestedArray("curve");
     for (int i = 0; i < 11; i++)
       curve.add(c.curvePoints[i]);
@@ -220,6 +267,18 @@ void TaskSensor(void *pvParameters) {
     Joystick.setZAxis(pedalClutch.getOutput());
     Joystick.sendState(); // Single atomic USB HID report per cycle
 
+    // Auto-calibration: track how far each pedal travels while armed
+    if (calActive) {
+      int raws[3] = {pedalGas.getRaw(), pedalBrake.getRaw(),
+                     pedalClutch.getRaw()};
+      for (int i = 0; i < 3; i++) {
+        if (raws[i] < calSeenMin[i])
+          calSeenMin[i] = raws[i];
+        if (raws[i] > calSeenMax[i])
+          calSeenMax[i] = raws[i];
+      }
+    }
+
     static unsigned long lastUI = 0;
     if (millis() - lastUI > 30) {
       lastUI = millis();
@@ -236,13 +295,92 @@ void TaskSensor(void *pvParameters) {
   }
 }
 
+// --- AUTO CALIBRATION HANDLERS ---
+// POST /api/calibrate/start  -> arm the tracker
+void handleCalibrateStart() {
+  if (configMutex != NULL)
+    xSemaphoreTake(configMutex, portMAX_DELAY);
+  calRest[0] = pedalGas.getRaw();
+  calRest[1] = pedalBrake.getRaw();
+  calRest[2] = pedalClutch.getRaw();
+  for (int i = 0; i < 3; i++) {
+    calSeenMin[i] = 4095;
+    calSeenMax[i] = 0;
+  }
+  calActive = true;
+  if (configMutex != NULL)
+    xSemaphoreGive(configMutex);
+
+  logMsg("Auto-calibration armed: press all pedals through full travel");
+  server.send(200, "application/json", "{\"status\":\"started\"}");
+}
+
+// POST /api/calibrate/stop -> write what was seen into min/max and persist
+void handleCalibrateStop() {
+  calActive = false;
+
+  Pedal *pedals[3] = {&pedalGas, &pedalBrake, &pedalClutch};
+  const char *names[3] = {"gas", "brake", "clutch"};
+
+  DynamicJsonDocument doc(768);
+  doc["status"] = "stopped";
+  JsonObject seen = doc.createNestedObject("pedals");
+
+  int applied = 0;
+  if (configMutex != NULL)
+    xSemaphoreTake(configMutex, portMAX_DELAY);
+
+  for (int i = 0; i < 3; i++) {
+    int mn = calSeenMin[i];
+    int mx = calSeenMax[i];
+    int span = mx - mn;
+
+    JsonObject p = seen.createNestedObject(names[i]);
+    p["seenMin"] = mn;
+    p["seenMax"] = mx;
+    p["span"] = span;
+
+    if (span < CAL_MIN_SPAN) {
+      // Pedal barely moved (or was never touched): keep what it had.
+      p["applied"] = false;
+      continue;
+    }
+
+    // Whichever extreme the pedal sat at when Start was pressed is the rest
+    // position. That also gets reversed wiring right without asking the user.
+    bool restIsMin = abs(mn - calRest[i]) <= abs(mx - calRest[i]);
+
+    PedalConfig c = pedals[i]->getConfig();
+    c.min = restIsMin ? mn : mx;
+    c.max = restIsMin ? mx : mn;
+    pedals[i]->setConfig(c);
+
+    p["min"] = c.min;
+    p["max"] = c.max;
+    p["applied"] = true;
+    applied++;
+  }
+
+  if (configMutex != NULL)
+    xSemaphoreGive(configMutex);
+
+  bool saved = (applied > 0) ? saveConfig() : false;
+  doc["applied"] = applied;
+  doc["saved"] = saved;
+
+  String resp;
+  serializeJson(doc, resp);
+  logMsg("Auto-calibration done: " + String(applied) + "/3 pedals updated");
+  server.send(200, "application/json", resp);
+}
+
 // --- WEB HANDLERS ---
 void handleSocket(uint8_t num, WStype_t type, uint8_t *payload, size_t length) {
 }
 
 void handleConfigPost() {
   if (server.hasArg("plain")) {
-    StaticJsonDocument<2048> doc;
+    DynamicJsonDocument doc(4096);
     DeserializationError err = deserializeJson(doc, server.arg("plain"));
     if (err) {
       logMsg("POST JSON Error: " + String(err.c_str()));
@@ -257,19 +395,6 @@ void handleConfigPost() {
 
     if (configMutex != NULL)
       xSemaphoreTake(configMutex, portMAX_DELAY);
-
-    // Save Custom Curves if present
-    JsonArray customs = doc["customs"];
-    if (!customs.isNull() && customs.size() == 4) {
-      for (int i = 0; i < 4; i++) {
-        JsonArray pts = customs[i];
-        if (!pts.isNull() && pts.size() == 11) {
-          for (int j = 0; j < 11; j++)
-            customCurves[i][j] = pts[j];
-        }
-      }
-    }
-
     applyConfigDoc(doc);
     if (configMutex != NULL)
       xSemaphoreGive(configMutex);
@@ -302,13 +427,18 @@ void handleConfigPost() {
 }
 
 void handleConfigGet() {
-  StaticJsonDocument<2048> doc;
+  DynamicJsonDocument doc(4096);
+  if (configMutex != NULL)
+    xSemaphoreTake(configMutex, portMAX_DELAY);
   serializeConfigDoc(doc);
+  if (configMutex != NULL)
+    xSemaphoreGive(configMutex);
   // Add current IP for UI display
   doc["ip"] = WiFi.localIP().toString();
   doc["uptime"] = millis();
 
-  // Add FS Status
+  // Add FS & NVS Status
+  doc["storage"] = "nvs";
   if (fsMounted) {
     doc["fs_total"] = LittleFS.totalBytes();
     doc["fs_used"] = LittleFS.usedBytes();
@@ -324,8 +454,18 @@ void handleConfigGet() {
 }
 
 void handleDebug() {
-  StaticJsonDocument<4096> doc;
+  DynamicJsonDocument doc(4096);
   doc["log"] = sysLog;
+
+  Preferences prefs;
+  if (prefs.begin(NVS_NS_CFG, true)) {
+    doc["nvs_config_bytes"] = prefs.getString(NVS_KEY_ACTIVE, "").length();
+    prefs.end();
+  }
+  if (prefs.begin(NVS_NS_PROF, true)) {
+    doc["nvs_manifest"] = prefs.getString(NVS_KEY_INDEX, "[]");
+    prefs.end();
+  }
 
   JsonArray files = doc.createNestedArray("files");
   File root = LittleFS.open("/");
@@ -357,42 +497,116 @@ void handleDebug() {
   server.send(200, "application/json", out);
 }
 
-// Helper to sanitize profile names and prevent path traversal
+// Helper to sanitize profile names
 String sanitizeProfileName(String name) {
   int lastSlash = name.lastIndexOf('/');
   if (lastSlash >= 0)
     name = name.substring(lastSlash + 1);
   name.replace("\\", "");
   name.replace("..", "");
+  name.trim();
+  if (name.length() == 0)
+    name = "Profile";
   if (!name.endsWith(".json"))
     name += ".json";
   return name;
 }
 
-// --- PROFILES API ---
+void loadProfileManifest(JsonDocument &doc) {
+  Preferences prefs;
+  String raw = "[]";
+  if (prefs.begin(NVS_NS_PROF, true)) {
+    raw = prefs.getString(NVS_KEY_INDEX, "[]");
+    prefs.end();
+  }
+  DeserializationError err = deserializeJson(doc, raw);
+  if (err || !doc.is<JsonArray>()) {
+    doc.to<JsonArray>();
+  }
+}
+
+bool saveProfileManifest(const JsonDocument &doc) {
+  String out;
+  if (serializeJson(doc, out) == 0)
+    return false;
+  Preferences prefs;
+  if (!prefs.begin(NVS_NS_PROF, false))
+    return false;
+  size_t written = prefs.putString(NVS_KEY_INDEX, out);
+  prefs.end();
+  return written > 0;
+}
+
+String findProfileKey(const JsonArrayConst &arr, const String &name) {
+  for (JsonObjectConst obj : arr) {
+    if (obj["n"].as<String>() == name)
+      return obj["k"].as<String>();
+  }
+  return "";
+}
+
+void migrateProfilesFromLittleFS() {
+  Preferences prefs;
+  bool hasManifest = false;
+  if (prefs.begin(NVS_NS_PROF, true)) {
+    hasManifest = prefs.isKey(NVS_KEY_INDEX);
+    prefs.end();
+  }
+  if (hasManifest)
+    return;
+
+  DynamicJsonDocument manifestDoc(2048);
+  JsonArray arr = manifestDoc.to<JsonArray>();
+
+  if (fsMounted && LittleFS.exists("/profiles")) {
+    File root = LittleFS.open("/profiles");
+    if (root && root.isDirectory()) {
+      int slotIdx = 0;
+      File file = root.openNextFile();
+      while (file && slotIdx < MAX_PROFILES) {
+        String name = file.name();
+        int lastSlash = name.lastIndexOf('/');
+        if (lastSlash >= 0)
+          name = name.substring(lastSlash + 1);
+        if (name.endsWith(".json")) {
+          String content = file.readString();
+          DynamicJsonDocument testDoc(4096);
+          if (!deserializeJson(testDoc, content)) {
+            String key = "p" + String(slotIdx++);
+            if (prefs.begin(NVS_NS_PROF, false)) {
+              if (prefs.putString(key.c_str(), content) > 0) {
+                JsonObject entry = arr.createNestedObject();
+                entry["k"] = key;
+                entry["n"] = name;
+              }
+              prefs.end();
+            }
+          }
+        }
+        file = root.openNextFile();
+      }
+    }
+  }
+
+  saveProfileManifest(manifestDoc);
+  if (arr.size() > 0) {
+    logMsg("Migrated " + String(arr.size()) + " profile(s) from LittleFS to NVS");
+  }
+}
+
+// --- PROFILES API (NVS-backed) ---
 // GET /api/profiles/list
 void handleProfilesList() {
-  if (!LittleFS.exists("/profiles"))
-    LittleFS.mkdir("/profiles");
-  File root = LittleFS.open("/profiles");
-  if (!root || !root.isDirectory()) {
-    server.send(200, "application/json", "[]");
-    return;
-  }
-  StaticJsonDocument<1024> doc;
-  JsonArray arr = doc.to<JsonArray>();
+  DynamicJsonDocument manifestDoc(2048);
+  loadProfileManifest(manifestDoc);
+  JsonArrayConst manifest = manifestDoc.as<JsonArrayConst>();
 
-  File file = root.openNextFile();
-  while (file) {
-    String name = file.name();
-    int lastSlash = name.lastIndexOf('/');
-    if (lastSlash >= 0)
-      name = name.substring(lastSlash + 1);
-    if (name.endsWith(".json")) {
-      arr.add(name);
-    }
-    file = root.openNextFile();
+  DynamicJsonDocument doc(1024);
+  JsonArray arr = doc.to<JsonArray>();
+  for (JsonObjectConst obj : manifest) {
+    arr.add(obj["n"].as<String>());
   }
+
   String out;
   serializeJson(doc, out);
   server.send(200, "application/json", out);
@@ -403,20 +617,68 @@ void handleProfileSave() {
   if (!server.hasArg("name"))
     return server.send(400);
   String name = sanitizeProfileName(server.arg("name"));
-  String path = "/profiles/" + name;
 
-  // Get current config
-  StaticJsonDocument<2048> doc;
+  DynamicJsonDocument doc(4096);
+  if (configMutex != NULL)
+    xSemaphoreTake(configMutex, portMAX_DELAY);
   serializeConfigDoc(doc);
+  if (configMutex != NULL)
+    xSemaphoreGive(configMutex);
 
-  File f = LittleFS.open(path, "w");
-  if (f) {
-    serializeJson(doc, f);
-    f.close();
-    server.send(200, "application/json", "{\"status\":\"saved\"}");
-  } else {
+  String payload;
+  if (serializeJson(doc, payload) == 0) {
     server.send(500, "application/json", "{\"status\":\"error\"}");
+    return;
   }
+
+  DynamicJsonDocument manifestDoc(2048);
+  loadProfileManifest(manifestDoc);
+  JsonArray manifest = manifestDoc.as<JsonArray>();
+
+  String key = findProfileKey(manifest, name);
+  bool isNew = (key.length() == 0);
+  if (isNew) {
+    if ((int)manifest.size() >= MAX_PROFILES) {
+      server.send(507, "application/json", "{\"status\":\"full\"}");
+      return;
+    }
+    for (int i = 0; i < MAX_PROFILES; i++) {
+      String candidate = "p" + String(i);
+      bool used = false;
+      for (JsonObjectConst obj : manifest) {
+        if (obj["k"].as<String>() == candidate) {
+          used = true;
+          break;
+        }
+      }
+      if (!used) {
+        key = candidate;
+        break;
+      }
+    }
+  }
+
+  Preferences prefs;
+  if (!prefs.begin(NVS_NS_PROF, false)) {
+    server.send(500, "application/json", "{\"status\":\"error\"}");
+    return;
+  }
+  size_t written = prefs.putString(key.c_str(), payload);
+  prefs.end();
+
+  if (written == 0) {
+    server.send(500, "application/json", "{\"status\":\"error\"}");
+    return;
+  }
+
+  if (isNew) {
+    JsonObject entry = manifest.createNestedObject();
+    entry["k"] = key;
+    entry["n"] = name;
+    saveProfileManifest(manifestDoc);
+  }
+
+  server.send(200, "application/json", "{\"status\":\"saved\"}");
 }
 
 // POST /api/profiles/load?name=F1.json
@@ -424,26 +686,33 @@ void handleProfileLoad() {
   if (!server.hasArg("name"))
     return server.send(400);
   String name = sanitizeProfileName(server.arg("name"));
-  String path = "/profiles/" + name;
 
-  if (!LittleFS.exists(path))
+  DynamicJsonDocument manifestDoc(2048);
+  loadProfileManifest(manifestDoc);
+  String key = findProfileKey(manifestDoc.as<JsonArrayConst>(), name);
+  if (key.length() == 0)
     return server.send(404);
 
-  File f = LittleFS.open(path, "r");
-  if (f) {
-    StaticJsonDocument<2048> doc;
-    DeserializationError err = deserializeJson(doc, f);
-    f.close();
-    if (!err) {
-      if (configMutex != NULL)
-        xSemaphoreTake(configMutex, portMAX_DELAY);
-      applyConfigDoc(doc);
-      if (configMutex != NULL)
-        xSemaphoreGive(configMutex);
-      saveConfig(); // Persist as active config
-      server.send(200, "application/json", "{\"status\":\"loaded\"}");
-      return;
-    }
+  Preferences prefs;
+  if (!prefs.begin(NVS_NS_PROF, true))
+    return server.send(500);
+  String payload = prefs.getString(key.c_str(), "");
+  prefs.end();
+
+  if (payload.length() == 0)
+    return server.send(404);
+
+  DynamicJsonDocument doc(4096);
+  DeserializationError err = deserializeJson(doc, payload);
+  if (!err) {
+    if (configMutex != NULL)
+      xSemaphoreTake(configMutex, portMAX_DELAY);
+    applyConfigDoc(doc);
+    if (configMutex != NULL)
+      xSemaphoreGive(configMutex);
+    saveConfig(); // Persist as active config in NVS
+    server.send(200, "application/json", "{\"status\":\"loaded\"}");
+    return;
   }
   server.send(500);
 }
@@ -453,11 +722,31 @@ void handleProfileDelete() {
   if (!server.hasArg("name"))
     return server.send(400);
   String name = sanitizeProfileName(server.arg("name"));
-  String path = "/profiles/" + name;
-  if (LittleFS.remove(path))
-    server.send(200);
-  else
-    server.send(500);
+
+  DynamicJsonDocument manifestDoc(2048);
+  loadProfileManifest(manifestDoc);
+  JsonArray manifest = manifestDoc.as<JsonArray>();
+
+  int removeIdx = -1;
+  String key;
+  for (int i = 0; i < (int)manifest.size(); i++) {
+    if (manifest[i]["n"].as<String>() == name) {
+      removeIdx = i;
+      key = manifest[i]["k"].as<String>();
+      break;
+    }
+  }
+  if (removeIdx < 0)
+    return server.send(404);
+
+  Preferences prefs;
+  if (prefs.begin(NVS_NS_PROF, false)) {
+    prefs.remove(key.c_str());
+    prefs.end();
+  }
+  manifest.remove(removeIdx);
+  saveProfileManifest(manifestDoc);
+  server.send(200);
 }
 
 void setup() {
@@ -487,12 +776,8 @@ void setup() {
     logMsg("LittleFS Mount FAILED");
   }
 
-  if (!LittleFS.exists("/profiles")) {
-    LittleFS.mkdir("/profiles");
-    logMsg("Created /profiles dir");
-  }
-
   loadConfig();
+  migrateProfilesFromLittleFS();
 
   qPedalData = xQueueCreate(1, sizeof(PedalData));
 
@@ -501,6 +786,7 @@ void setup() {
                           &TaskSensorHandle, 0);
 
   // WiFi Setup (WiFiManager)
+  WiFi.setHostname("g25-s3-pedals");
   wm.setConfigPortalTimeout(60); // 60s portal timeout so pedals boot offline immediately
   wm.setConnectTimeout(15);      // 15s connection timeout
 
@@ -540,19 +826,33 @@ void setup() {
   server.on("/api/profiles/load", HTTP_POST, handleProfileLoad);
   server.on("/api/profiles/delete", HTTP_POST, handleProfileDelete);
   server.on("/api/debug", HTTP_GET, handleDebug);
+  // Auto calibration
+  server.on("/api/calibrate/start", HTTP_POST, handleCalibrateStart);
+  server.on("/api/calibrate/stop", HTTP_POST, handleCalibrateStop);
 
   // Web OTA Update handler (Firmware & LittleFS)
   server.on(
       "/update", HTTP_POST,
       []() {
+        if (!server.authenticate(OTA_USER, OTA_PASS)) {
+          server.requestAuthentication();
+          return;
+        }
         server.sendHeader("Connection", "close");
-        server.send(200, "text/plain", (Update.hasError()) ? "FAIL" : "OK");
-        delay(500);
-        ESP.restart();
+        bool ok = !Update.hasError();
+        server.send(ok ? 200 : 500, "text/plain", ok ? "OK" : "FAIL");
+        if (ok) {
+          delay(500);
+          ESP.restart();
+        }
       },
       []() {
         HTTPUpload &upload = server.upload();
         if (upload.status == UPLOAD_FILE_START) {
+          if (!server.authenticate(OTA_USER, OTA_PASS)) {
+            logMsg("OTA Web Update rejected: bad credentials");
+            return;
+          }
           logMsg("OTA Web Update Start: " + upload.filename);
           vTaskSuspend(TaskSensorHandle);
           int cmd = (upload.filename.indexOf("littlefs") >= 0 ||
@@ -575,6 +875,13 @@ void setup() {
             logMsg("OTA Update End failed");
           }
           vTaskResume(TaskSensorHandle);
+        } else if (upload.status == UPLOAD_FILE_ABORTED) {
+          // Browser closed, cancel or Wi-Fi dropped mid-upload. Without this
+          // the sensor task would stay suspended and the pedals dead until a
+          // reboot.
+          Update.abort();
+          vTaskResume(TaskSensorHandle);
+          logMsg("OTA Web Update aborted: sensor task resumed");
         }
       });
 
@@ -585,7 +892,13 @@ void setup() {
   webSocket.begin();
   webSocket.onEvent(handleSocket);
 
-  // Initialize ArduinoOTA for wireless PlatformIO flashing
+  // Initialize mDNS (http://g25-s3-pedals.local) and ArduinoOTA
+  if (MDNS.begin("g25-s3-pedals")) {
+    MDNS.addService("http", "tcp", 80);
+    MDNS.addService("ws", "tcp", 81);
+    logMsg("mDNS started: http://g25-s3-pedals.local");
+  }
+
   ArduinoOTA.setHostname("g25-s3-pedals");
   ArduinoOTA.onStart([]() {
     vTaskSuspend(TaskSensorHandle);

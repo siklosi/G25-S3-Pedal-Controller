@@ -1,10 +1,17 @@
 # G25 S3 Pedal Controller
 
 <p align="center">
-<img width="942" height="898" alt="Screenshot" src="https://github.com/user-attachments/assets/55dc657b-81f2-4e87-99bd-e6b90304eda6" />
-<img width="942" height="898" alt="photo" src="https://github.com/user-attachments/assets/4f3992d7-f7ac-43d9-b6e1-bf7186fe9088" />
-<img width="1192" height="1589" alt="pedal_final" src="https://github.com/user-attachments/assets/06aa892e-f1c2-439f-9f6a-fa150e62a83e" />
-<img width="1192" height="1589" alt="pedal_final" src="https://github.com/user-attachments/assets/0b2446cd-74ad-4ed7-947c-3331dbdc2633" />
+<img width="1200" alt="Web UI — Calibrate &amp; Tune" src="docs/screenshots/webui-tuning.png" />
+</p>
+
+<p align="center">
+<img width="1200" alt="Web UI — Profiles &amp; Firmware" src="docs/screenshots/webui-device.png" />
+</p>
+
+<p align="center">
+<img width="470" alt="G25 pedals wired to the controller" src="https://github.com/user-attachments/assets/4f3992d7-f7ac-43d9-b6e1-bf7186fe9088" />
+<img width="595" alt="3D printed pedal housing" src="https://github.com/user-attachments/assets/06aa892e-f1c2-439f-9f6a-fa150e62a83e" />
+<img width="595" alt="3D printed pedal housing, rear" src="https://github.com/user-attachments/assets/0b2446cd-74ad-4ed7-947c-3331dbdc2633" />
 </p>
 
 A modern ESP32-S3 based USB game controller for Logitech G25 pedals featuring web-based configuration, custom response curves, and profile management.
@@ -16,17 +23,20 @@ A modern ESP32-S3 based USB game controller for Logitech G25 pedals featuring we
 - **Dedicated Dual-Core Processing** - Sensor loop pinned to Core 0 at high priority for uninterrupted 1000Hz polling
 - **Web-Based Configuration** - Modern, responsive interface accessible via WiFi
 - **100% Offline Capable** - Self-contained Chart.js bundled in LittleFS for reliable AP-mode tuning without internet
-- **Wireless OTA Updates** - Flash new firmware or filesystem images directly from your browser or PlatformIO
+- **mDNS Hostname** - Reach the UI at `http://g25-s3-pedals.local/` instead of hunting for a changing IP
+- **Wireless OTA Updates** - Flash new firmware or filesystem images directly from your browser or PlatformIO, protected by a password
+- **NVS Storage** - Active calibration and device profiles live in Non-Volatile Storage, so updating the Web UI never wipes your setup
+- **Auto Calibration** - Press Start, work all three pedals through their travel, press Stop; min/max write themselves
 - **Real-Time Monitoring** - Live pedal position visualization with raw and processed values
 - **Live Configuration** - All settings (deadzones, curves, smoothing) are applied instantly in RAM via mutex
-- **Persistent Storage** - Explicit "Save to Flash" required to store settings permanently across reboots
 - **Custom Response Curves** - 11-point adjustable curves with visual editor
 - **Pre-Curve Signal Filtering** - Exponential moving average filter applied before non-linear curves to eliminate noise amplification
-- **Curve Presets** - Linear, Progressive, S-Shape, and Aggressive profiles
-- **Custom Curve Slots** - Save up to 4 custom curves per pedal
+- **Curve Presets** - Linear, Progressive, S-Shape, and Aggressive profiles, applied live
+- **Custom Curve Slots** - Save up to 4 custom curves per pedal, stored in NVS
 - **Profile Management** - Save/load complete configurations with device storage
 - **Profile Import/Export** - Backup configurations to PC as JSON files
 - **Advanced Calibration** - Min/max calibration, deadzone control, axis inversion
+- **Auto-Zero Drift Compensation** - Optional per-pedal rest baseline tracking to prevent pedal drag from thermal or spring drift
 - **Smoothing & Limiting** - Configurable output smoothing and ceiling adjustments
 - **WiFiManager with Offline Guard** - Easy captive portal setup with automatic timeout so pedals boot offline immediately
 - **WebSocket Live Data** - 20Hz real-time pedal data streaming with zero heap allocation
@@ -35,17 +45,20 @@ A modern ESP32-S3 based USB game controller for Logitech G25 pedals featuring we
 
 ### ESP32-S3 Board
 - **Board**: ESP32-S3-DevKitC-1 (or compatible)
-- **Flash**: 8MB minimum (N8 or N16 variants) with custom partition table
+- **Flash**: 8MB minimum (N8 or N16 variants) with the included custom partition table
 - **PSRAM**: Optional (not required for this project)
 - **USB**: Native USB support required
 
 ### Hall Effect Sensors
-- **Type**: Analog hall effect sensors (e.g., SS49E, A3144, or similar)
+- **Type**: **Analog** hall effect sensors with a linear output — SS49E, SS495A, Honeywell 49E or similar
+- **Do not use**: A3144, US5881 and other `-44` style parts. They are digital switches (open collector, on/off), not analog sensors, and cannot report pedal travel
 - **Quantity**: 3 sensors (one per pedal)
 - **Output**: Analog voltage output (0-3.3V)
 
+The G25 pedals already contain analog hall sensors, so in most builds you reuse the originals and only add the ESP32-S3.
+
 ### Wiring
-Connect hall sensors to the following GPIO pins:
+Connect the hall sensors to the following GPIO pins:
 
 | Pedal   | GPIO Pin | Color Code (Typical) |
 |---------|----------|----------------------|
@@ -83,13 +96,13 @@ All dependencies are managed automatically via `platformio.ini`:
 
 ### 1. Clone Repository
 ```bash
-git clone https://github.com/yourusername/g25-s3-pedals.git
-cd g25-s3-pedals
+git clone https://github.com/siklosi/G25-S3-Pedal-Controller.git
+cd G25-S3-Pedal-Controller
 ```
 
 ### 2. Upload Filesystem (Web Interface)
 ```bash
-# Upload LittleFS filesystem containing web interface
+# Upload LittleFS filesystem containing the web interface
 pio run --target uploadfs
 ```
 
@@ -108,84 +121,105 @@ pio device monitor
 ## 📡 WiFi Setup
 
 ### First-Time Setup
-1. **Power on the ESP32-S3** - It will create a WiFi access point
-2. **Connect to AP** - Network name: `G25_S3_Pedals`
+1. **Power on the ESP32-S3** - It creates a WiFi access point
+2. **Connect to the AP** - Network name: `G25_S3_Pedals`
 3. **Configure WiFi** - Your device should open a captive portal automatically
    - If not, navigate to `192.168.4.1`
-4. **Enter credentials** - Select your WiFi network and enter password
-5. **Connect** - Device will restart and connect to your network
+4. **Enter credentials** - Select your WiFi network and enter its password
+5. **Connect** - The device restarts and joins your network
 
-### Finding Device IP
-Check serial monitor output after boot:
+Wi-Fi credentials are stored by WiFiManager in NVS, so they survive every firmware and filesystem update.
+
+### Reaching the Web Interface
+
+**Use the hostname — it never changes:**
 ```
+http://g25-s3-pedals.local/
+```
+
+The device advertises itself over mDNS (`_http._tcp` on port 80 and `_ws._tcp` on port 81), so the name keeps working even when the router hands out a different IP.
+
+If mDNS does not resolve on your network (some routers block multicast, and Windows may need Bonjour), fall back to the IP:
+```bash
+# Serial monitor after boot:
 WiFi Connected!
 IP: 192.168.1.xxx
 ```
-
-Or check your router's DHCP client list for "G25_S3_Pedals"
+Or check your router's DHCP client list for `g25-s3-pedals`.
 
 ## 🎮 Usage
 
 ### Accessing Web Interface
 
-1. Open browser and navigate to: `http://[ESP32_IP_ADDRESS]`
+1. Open `http://g25-s3-pedals.local/`
 2. You should see the G25 S3 configuration interface
-3. WebSocket connection indicator should show "Connected" (green dot)
+3. The WebSocket indicator should read **Live 20 Hz** (green)
 
-### Calibration
+### Auto Calibration (recommended)
 
-#### Quick Calibration
-1. **Release all pedals** completely
-2. Click **Min** button for each pedal
-3. **Press each pedal fully**
-4. Click **Max** button for each pedal
-5. **IMPORTANT:** Click **Save All to Flash** to perform a permanent save. Live changes are RAM-only.
+This is the fastest way to get a usable pedal, and it also copes with sensors mounted the "wrong" way round:
 
-#### Advanced Options
-- **Inverted** - Reverse pedal direction if sensor is mounted backwards
+1. **Take your feet off the pedals**
+2. Click **Auto-calibrate** — the button turns into **Stop & apply** and the device starts tracking
+3. **Press throttle, brake and clutch a few times, all the way down**
+4. Click **Stop & apply**
+
+Min and max are written from what was actually seen and saved to NVS immediately. A pedal that moved less than ~1200 ADC counts (about 30% of the range) is left untouched, so a disconnected or floating sensor cannot calibrate itself to noise.
+
+Rest position is inferred from where each pedal was sitting when you pressed Start, so a reversed sensor is handled without touching the invert checkbox.
+
+### Manual Calibration
+
+1. **Release the pedal** completely
+2. Click **Set 0%** for that pedal (captures the current resting reading)
+3. **Press the pedal fully**
+4. Click **Set 100%**
+5. **IMPORTANT:** Click **Save to NVS** in the top bar to make it permanent. Live edits stay in RAM only.
+
+### Advanced Options
+- **Inverted** - Reverse pedal direction if the sensor is mounted backwards
 - **Deadzones** - Set start/end deadzones to eliminate jitter
   - *Start*: Adds margin to Min value (ignores initial press)
   - *End*: Subtracts margin from Max value (reaches 100% earlier)
 - **Smoothing** - Apply exponential smoothing (0-95%)
 - **Output Limit** - Cap maximum output (useful for brake pedal)
+- **Auto-Zero Drift Compensation** - Enable/disable automatic rest baseline tracking (within ±80 ADC counts) to prevent phantom pedal drag without increasing deadzones
 
 ### Response Curves
 
 #### Curve Editor
 - Click directly on the chart to adjust curve points
 - 11 adjustable points from 0% to 100% input
-- Real-time preview with live pedal position indicator (red dot) that follows the curve
+- Real-time preview with a live pedal position indicator that follows the curve
 
-#### Presets
-- **Linear** - 1:1 response (default)
-- **Progressive** - Gradual increase, sensitive at start
-- **S-Shape** - Smooth acceleration/deceleration
-- **Aggressive** - Quick response, less precision
+Presets (Linear, Progressive, S-Shape, Aggressive) apply to the controller immediately — you can feel the change in-game without saving anything.
 
 #### Custom Curves
-1. Adjust curve to your preference
-2. **Hold Shift + Click** "Custom X" button to save
-3. Click button (without Shift) to load saved curve
-4. Up to 4 custom curves per pedal
+1. Adjust the curve to your preference
+2. **Either** click **Save to slot** and then pick a slot, **or** **Shift + Click** a slot button (desktop)
+3. Click a slot button (without Shift) to load it back
+
+Saving a slot writes it to NVS, so it survives a reboot. Four slots per pedal, shared across all three pedals.
 
 ### Profile Management
 
-#### Device Profiles (Stored on ESP32)
-- **Save** - Enter name and click "Save" to store current configuration
-- **Load** - Select profile from list and click "Load Selected"
-- **Delete** - Select profile and click "Delete"
+#### Device Profiles (stored in NVS)
+- **Save** - Enter a name and click **Save Profile**
+- **Load** - Select a profile and click **Load Selected** (it also becomes the active config)
+- **Delete** - Select a profile and click **Delete**
+
+Profiles include the active pedal settings *and* the four custom curve slots. Up to 16 profiles fit alongside the active config in the 20 KB NVS partition.
 
 #### PC Backup/Restore
-- **Export File** - Download current configuration as JSON
-- **Import File** - Upload previously exported configuration
+- **Export JSON** - Download the current configuration as a JSON file
+- **Import JSON** - Upload a previously exported configuration
 
 ### Testing in Games
 
-1. **Windows**: Device appears as "Custom Sim - G25 S3 Pedals"
+1. **Windows**: The device appears as "Custom Sim - G25 S3 Pedals"
 2. **Check Device Manager** → Human Interface Devices
 3. **Test in Game Controller Settings**:
-   - Right-click Start → Settings → Devices → Printers & Scanners
-   - Or search "Set up USB game controllers"
+   - Search for "Set up USB game controllers"
 4. **Verify axes**:
    - X-Axis: Throttle
    - Y-Axis: Brake
@@ -206,34 +240,53 @@ Example progressive curve:
 [0, 1, 4, 9, 16, 25, 36, 49, 64, 81, 100]
 ```
 
-### Configuration File Structure
+### Configuration Structure
 ```json
 {
   "gas": {
-    "min": 200,
-    "max": 3900,
-    "dzStart": 10,
-    "dzEnd": 10,
+    "min": 0,
+    "max": 4085,
+    "dzStart": 0,
+    "dzEnd": 0,
     "inverted": false,
-    "smooth": 20,
+    "smooth": 10,
     "ceil": 100,
+    "autoZero": false,
     "curve": [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
   },
   "brake": { ... },
   "clutch": { ... },
   "customs": [
-    [0, 10, 20, ...],  // Custom slot 1
-    [0, 5, 15, ...],   // Custom slot 2
-    [0, 10, 20, ...],  // Custom slot 3
-    [0, 10, 20, ...]   // Custom slot 4
+    [0, 10, 20, "..."],  // Custom slot 1
+    [0, 5, 15, "..."],   // Custom slot 2
+    [0, 10, 20, "..."],  // Custom slot 3
+    [0, 10, 20, "..."]   // Custom slot 4
   ]
 }
 ```
 
-### File Locations
-- **Active Config**: `/config.json`
-- **Web Interface**: `/index.html`
-- **Profiles**: `/profiles/*.json`
+### Storage Layout
+
+This is what makes the Web UI safe to update: only the UI lives on LittleFS.
+
+| What | Where | Survives a filesystem update? |
+|------|-------|-------------------------------|
+| Active calibration & curves | NVS namespace `g25_cfg`, key `active` | ✅ Yes |
+| Device profiles | NVS namespace `g25_prof` (`p0`…`p15` + `manifest`) | ✅ Yes |
+| Wi-Fi credentials | NVS (WiFiManager) | ✅ Yes |
+| Web interface (`index.html`, `chart.umd.min.js`) | LittleFS | ❌ Replaced by the update |
+
+Partition table (`partitions.csv`, 8 MB flash):
+
+| Partition | Size | Purpose |
+|-----------|------|---------|
+| `nvs` | 20 KB | Calibration, profiles, Wi-Fi credentials |
+| `app0` / `app1` | 2 × 3.19 MB | Firmware (OTA slots) |
+| `spiffs` (LittleFS) | 1.56 MB | Web interface only |
+
+The active config is roughly 600 bytes, so the NVS partition comfortably holds it plus 16 profiles.
+
+**One-time migration:** on the first boot of this firmware, if NVS is empty but `/config.json` or `/profiles/*.json` still exist on LittleFS (from an older build), they are read once and copied into NVS. Nothing is lost when upgrading from the LittleFS-era firmware.
 
 ## 🐛 Troubleshooting
 
@@ -246,48 +299,61 @@ Example progressive curve:
 ### WiFi Connection Issues
 - **Reset WiFi settings** - Uncomment `wm.resetSettings()` in code, upload, then comment out again
 - **Check serial monitor** - Look for IP address assignment
-- **AP mode** - If connection fails, device creates "G25_S3_Pedals" AP
+- **AP mode** - If the connection fails, the device creates the `G25_S3_Pedals` AP
 
 ### Web Interface Not Loading
 - **Filesystem upload** - Ensure you ran `pio run --target uploadfs`
-- **Browser cache** - Try hard refresh (Ctrl+F5) or incognito mode
-- **IP address** - Verify correct IP from serial monitor
-- **Check LittleFS** - Files should be in `data/` folder before upload
+- **Browser cache** - Try a hard refresh (Ctrl+F5) or incognito mode
+- **Hostname** - Try `http://g25-s3-pedals.local/` first, then the IP
+- **Check LittleFS** - Files should be in the `data/` folder before upload
+
+### `g25-s3-pedals.local` Does Not Resolve
+- **Windows**: install Apple Bonjour (bundled with iTunes) or use `ping g25-s3-pedals.local`
+- **Some routers/APs block multicast DNS** — use the IP address instead
+- The name requires the device to be on the same subnet
 
 ### Erratic Pedal Readings
-- **Calibration** - Recalibrate min/max values
+- **Calibration** - Run Auto-calibrate again
 - **Wiring** - Check for loose connections or electrical noise
-- **Smoothing** - Increase smoothing value (30-50%)
+- **Smoothing** - Increase the smoothing value (30-50%)
 - **Deadzones** - Add small deadzones (5-15) to eliminate jitter
+- **Drift** - Enable **Auto-Zero drift compensation**
 
 ### Configuration Not Saving
-- **Flash space** - Ensure 8MB flash is properly configured
-- **Serial output** - Look for "Saved!" messages
-- **LittleFS** - Check if filesystem initialized correctly
-- **Power cycle** - Restart device to verify persistence
+- **Save button** - Live edits are RAM-only; click **Save to NVS** in the top bar
+- **Serial output** - Look for `Config saved to NVS.`
+- **NVS namespace** - `/api/debug` reports `nvs_config_bytes` so you can confirm something is stored
 
 ## 🔄 Updating Firmware
 
 ### Wireless Updates (OTA) - Recommended
-Once the firmware is flashed, you never need to connect a programming cable or open the pedal housing again:
+
+Once the firmware is flashed you never need a programming cable or to open the pedal housing again.
+
+**The upload endpoint is password protected** (HTTP Basic auth):
+- **User**: `admin`
+- **Password**: `g25ota`
+
+Change both in `src/main.cpp` (`OTA_USER` / `OTA_PASS`) before you share or publish your own build. This is a guard against a neighbour flashing your pedals, not real security — the rest of the UI stays open on the local network.
 
 1. **Via Web Browser:**
-   - Navigate to `http://[ESP32_IP]/`
-   - Scroll down to the **Wireless Update (OTA)** card
+   - Open `http://g25-s3-pedals.local/` → **Profiles & Firmware**
+   - Enter the update password (the browser remembers it)
    - Select `.pio/build/esp32-s3-n16r8/firmware.bin` or `littlefs.bin`
-   - Click **Upload & Flash** (device flashes and auto-reboots in ~5 seconds)
+   - Click **Upload & Flash** (the device flashes and auto-reboots in ~5 seconds)
 
 2. **Via PlatformIO (ArduinoOTA):**
    ```bash
-   pio run --target upload --upload-port <ESP32_IP>
+   pio run --target upload --upload-port g25-s3-pedals.local
    ```
 
-### Updating via USB Cable
+### Updating the Web UI Only
 
-**Backup before filesystem update:**
-1. Export profiles using "Export File" feature
-2. Upload new filesystem
-3. Import profiles back
+Upload `littlefs.bin` (or just replace `data/index.html` and run `pio run --target uploadfs`). Because calibration and profiles live in NVS, **your tuning survives the flash** — there is nothing to back up first.
+
+### If an Upload Is Interrupted
+
+Cancelling an upload, or losing Wi-Fi halfway, no longer leaves the pedals dead: the firmware aborts the update and restarts the sensor task immediately. Just retry the upload.
 
 ## 📊 Technical Specifications
 
@@ -297,6 +363,7 @@ Once the firmware is flashed, you never need to connect a programming cable or o
 - **WebSocket Update Rate**: 20Hz
 - **Web Server**: HTTP on port 80
 - **WebSocket**: WS on port 81
+- **Hostname**: `g25-s3-pedals.local` (mDNS)
 - **USB VID**: 0x1209
 - **USB PID**: 0xABCD
 
@@ -306,7 +373,7 @@ Contributions welcome! Please:
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
 3. Commit changes (`git commit -m 'Add amazing feature'`)
-4. Push to branch (`git push origin feature/amazing-feature`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
 ## 📝 License
@@ -320,9 +387,6 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **WebSockets** by Links2004 - Real-time communication
 - **Joystick_ESP32S2** by schnoog - USB HID implementation
 - **Chart.js** - Interactive curve visualization
-
-
-
 
 ---
 

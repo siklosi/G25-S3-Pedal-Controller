@@ -20,16 +20,49 @@ void Pedal::update() {
   // Revert to inverted reading as requested
   _currentRaw = 4095 - rawAvg;
 
+  // Auto-Zero baseline drift tracking
+  if (!_effectiveMinInit) {
+    _effectiveMin = (float)_config.min;
+    _effectiveMinInit = true;
+    _lastZeroTrack = millis();
+    _lastRawSample = _currentRaw;
+  }
+
+  bool isReversed = _config.min > _config.max;
+
+  if (_config.autoZero) {
+    const int maxDrift = 80; // safety ceiling: max +-80 ADC counts (~2% range)
+    bool isStationary = abs(_currentRaw - _lastRawSample) <= 4;
+    _lastRawSample = _currentRaw;
+
+    if (isStationary && abs(_currentRaw - _config.min) <= maxDrift) {
+      unsigned long now = millis();
+      if (now - _lastZeroTrack >= 50) {
+        _lastZeroTrack = now;
+        float diff = (float)_currentRaw - _effectiveMin;
+        int travelDir = isReversed ? -1 : 1;
+        // Recover faster toward rest than drifting into pedal travel, without chasing noise spikes
+        float trackAlpha = (diff * travelDir < 0.0f) ? 0.25f : 0.05f;
+        _effectiveMin += diff * trackAlpha;
+        _effectiveMin = constrain(_effectiveMin, (float)(_config.min - maxDrift),
+                                  (float)(_config.min + maxDrift));
+      }
+    }
+  } else {
+    _effectiveMin = (float)_config.min;
+  }
+
+  int activeMin = (int)_effectiveMin;
+
   // 2. Normalize to Config Min/Max (0.0 - 1.0)
   // Determine actual effective range handling min > max (reverse pot)
 
   int start, end;
-  bool isReversed = _config.min > _config.max;
 
   int clampedRaw = _currentRaw;
 
   if (isReversed) {
-    start = _config.min - _config.deadzoneStart;
+    start = activeMin - _config.deadzoneStart;
     end = _config.max + _config.deadzoneEnd;
     // Clamp
     if (clampedRaw > start)
@@ -37,7 +70,7 @@ void Pedal::update() {
     if (clampedRaw < end)
       clampedRaw = end;
   } else {
-    start = _config.min + _config.deadzoneStart;
+    start = activeMin + _config.deadzoneStart;
     end = _config.max - _config.deadzoneEnd;
     // Clamp
     if (clampedRaw < start)
@@ -80,7 +113,7 @@ void Pedal::update() {
     _filteredInput = (_filteredInput * (1.0f - alpha)) + ((float)inputScaled * alpha);
   }
 
-  int smoothInput = (int)constrain(_filteredInput, 0.0f, 1000.0f);
+  int smoothInput = (int)lroundf(constrain(_filteredInput, 0.0f, 1000.0f));
 
   // 5. Apply Curve
   // Curve points are 0..100 percentages. We interpolate between them.
@@ -106,7 +139,8 @@ void Pedal::update() {
     interpolated = (float)_config.outputCeiling;
 
   // 7. Scale to Final Output 0-4095
-  _currentOutput = (int)constrain(interpolated * 40.95f, 0.0f, 4095.0f);
+  // Round, not truncate: truncation capped heavily smoothed pedals at 4090.
+  _currentOutput = (int)lroundf(constrain(interpolated * 40.95f, 0.0f, 4095.0f));
 }
 
 int Pedal::getOutput() { return _currentOutput; }
@@ -114,13 +148,17 @@ int Pedal::getOutput() { return _currentOutput; }
 int Pedal::getRaw() { return _currentRaw; }
 
 void Pedal::setConfig(PedalConfig config) {
-  bool wasInv = _config.inverted;
   _config = config;
-  // reset filter if needed? usually fine not to.
+  _effectiveMin = (float)_config.min;
+  _effectiveMinInit = true;
 }
 
 PedalConfig Pedal::getConfig() { return _config; }
 
-void Pedal::calibrateMin() { _config.min = _currentRaw; }
+void Pedal::calibrateMin() {
+  _config.min = _currentRaw;
+  _effectiveMin = (float)_currentRaw;
+  _effectiveMinInit = true;
+}
 
 void Pedal::calibrateMax() { _config.max = _currentRaw; }

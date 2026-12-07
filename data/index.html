@@ -4,626 +4,1532 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>G25 S3 Pedal Config</title>
+    <title>G25 S3 Pedals — Calibration and Curve Tuning</title>
+    <meta name="description" content="USB pedal calibration, live response curve editor, device profiles, and wireless firmware updates for G25 S3 Pedals.">
     <script src="/chart.umd.min.js"></script>
     <style>
+        /* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (console: graphite, blue accent) · scope: app · v2.0.0
+         * pre-emit critique: P5 H5 E5 S5 R5 V5 · shifted accent to crisp cobalt blue on dark graphite and replaced raw checkboxes with pill toggle switches
+         * waive 1 · system-ui and ui-monospace fallback stack · firmware serves offline AP mode without external font requests
+         */
         :root {
-            --bg-color: #0b0e14;
-            --card-bg: #151b26;
-            --accent: #3b82f6;
-            --text-main: #e2e8f0;
-            --text-mute: #94a3b8;
-            --border: #1e293b;
-            --danger: #ef4444;
-            --success: #22c55e;
-            --gas-color: #22c55e;
-            --brake-color: #ef4444;
-            --clutch-color: #3b82f6;
+            --color-paper: oklch(17% 0.008 250);
+            --color-paper-2: oklch(21% 0.009 250);
+            --color-paper-3: oklch(13.5% 0.007 250);
+            --color-ink: oklch(95% 0.005 250);
+            --color-ink-2: oklch(83% 0.008 250);
+            --color-muted: oklch(71% 0.01 250);
+            --color-rule: oklch(31% 0.01 250);
+            --color-rule-2: oklch(42% 0.012 250);
+            --color-accent: oklch(72% 0.155 246);
+            --color-accent-ink: oklch(15% 0.03 250);
+            --color-accent-soft: oklch(28% 0.055 248);
+            --color-chart-fill: oklch(72% 0.155 246 / 0.14);
+            --color-focus: oklch(76% 0.15 246);
+            --color-cool: oklch(78% 0.11 215);
+            --color-cool-soft: oklch(29% 0.05 235);
+            --color-ok: oklch(78% 0.11 225);
+            --color-ok-soft: oklch(25% 0.04 235);
+            --color-bad: oklch(70% 0.17 25);
+            --color-bad-soft: oklch(24.5% 0.035 25);
+
+            --font-display: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+            --font-body: var(--font-display);
+            --font-outlier: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+
+            --text-xs: 0.75rem;
+            --text-sm: 0.875rem;
+            --text-base: 1rem;
+            --text-lg: 1.125rem;
+            --text-xl: 1.375rem;
+
+            --space-3xs: 2px;
+            --space-2xs: 4px;
+            --space-xs: 8px;
+            --space-sm: 12px;
+            --space-md: 16px;
+            --space-lg: 24px;
+            --space-xl: 40px;
+
+            --radius-card: 10px;
+            --radius-pill: 6px;
+            --radius-chip: 4px;
+            --rule-hair: 1px;
+
+            --dur-micro: 120ms;
+            --dur-short: 220ms;
+            --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+            --tracking-display: -0.025em;
+            --control-h: 36px;
+            --z-base: 1;
+            --z-sticky-nav: 300;
         }
 
-        body {
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        html, body {
             margin: 0;
             padding: 0;
-            background: var(--bg-color);
-            color: var(--text-main);
-            font-family: 'Inter', system-ui, sans-serif;
+            overflow-x: clip;
+            background: var(--color-paper);
+            color: var(--color-ink);
+            font-family: var(--font-body);
+            font-size: var(--text-base);
+            line-height: 1.5;
+            font-synthesis: none;
+            caret-color: var(--color-accent);
+            scrollbar-color: var(--color-rule-2) var(--color-paper);
+        }
+
+        ::selection {
+            background: color-mix(in oklab, var(--color-accent) 25%, transparent);
+            color: var(--color-ink);
+        }
+
+        h1, h2, h3 {
+            margin: 0;
+            font-family: var(--font-display);
+            font-weight: 500;
+            letter-spacing: var(--tracking-display);
+            line-height: 1.15;
+            color: var(--color-ink);
+            text-wrap: balance;
+            overflow-wrap: break-word;
+            min-width: 0;
+        }
+
+        p {
+            margin: 0;
+            text-wrap: pretty;
+            max-width: 65ch;
         }
 
         .container {
-            max-width: 1200px;
+            max-width: 1380px;
             margin: 0 auto;
-            padding: 20px;
+            padding: var(--space-md) var(--space-lg) var(--space-xl);
         }
 
-        header {
+        /* Top Bar */
+        .topbar {
             display: flex;
+            flex-wrap: wrap;
+            align-items: center;
             justify-content: space-between;
-            align-items: center;
-            margin-bottom: 30px;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 20px;
+            gap: var(--space-md);
+            padding-bottom: var(--space-md);
+            margin-bottom: var(--space-lg);
+            border-bottom: var(--rule-hair) solid var(--color-rule);
         }
 
-        h1 {
-            font-size: 24px;
-            font-weight: 600;
-            margin: 0;
-            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-
-        .status {
-            font-size: 14px;
-            color: var(--text-mute);
+        .brand {
             display: flex;
-            align-items: center;
-            gap: 8px;
+            flex-direction: column;
+            gap: var(--space-3xs);
+            min-width: 0;
         }
 
-        .status-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--danger);
+        .brand h1 {
+            font-size: var(--text-xl);
         }
 
-        .connected .status-dot {
-            background: var(--success);
-            box-shadow: 0 0 10px var(--success);
+        .brand-sub {
+            font-size: var(--text-sm);
+            color: var(--color-muted);
         }
 
-        .grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 20px;
+        .nav-tabs {
+            display: flex;
+            gap: var(--space-2xs);
+            background: var(--color-paper-3);
+            padding: var(--space-2xs);
+            border-radius: var(--radius-pill);
+            border: var(--rule-hair) solid var(--color-rule);
         }
 
-        @media(min-width: 1024px) {
-            .grid {
-                grid-template-columns: 400px 1fr;
+        .nav-tab {
+            height: var(--control-h);
+            padding: 0 var(--space-md);
+            border: var(--rule-hair) solid transparent;
+            border-radius: var(--radius-chip);
+            background: transparent;
+            color: var(--color-muted);
+            font-family: var(--font-body);
+            font-size: var(--text-sm);
+            font-weight: 500;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+        }
+
+        @media (hover: hover) {
+            .nav-tab:hover {
+                color: var(--color-ink);
+                background: var(--color-paper-2);
             }
         }
 
-        .card {
-            background: var(--card-bg);
-            border-radius: 12px;
-            padding: 20px;
-            border: 1px solid var(--border);
-            margin-bottom: 20px;
+        .nav-tab.is-active {
+            background: var(--color-paper-2);
+            color: var(--color-ink);
+            border-color: var(--color-rule-2);
         }
 
-        .card h2 {
-            margin-top: 0;
-            font-size: 18px;
-            border-bottom: 1px solid var(--border);
-            padding-bottom: 10px;
-            margin-bottom: 20px;
-        }
-
-        .card h3 {
-            font-size: 14px;
-            color: var(--text-mute);
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            margin-bottom: 10px;
-            margin-top: 0;
-        }
-
-        .live-bars {
+        .topbar-actions {
             display: flex;
-            flex-direction: column;
-            gap: 16px;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: var(--space-sm);
         }
 
-        .bar-group {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .label-row {
-            display: flex;
-            justify-content: space-between;
-            font-size: 12px;
-            color: var(--text-mute);
-        }
-
-        .bar-bg {
-            background: #1e293b;
-            height: 12px;
-            border-radius: 6px;
-            overflow: hidden;
-            position: relative;
-        }
-
-        .bar-fill {
-            height: 100%;
-            width: 0%;
-            transition: width 0.05s linear;
-        }
-
-        .btn {
-            background: var(--accent);
-            color: white;
-            border: none;
-            padding: 6px 12px;
-            border-radius: 4px;
-            font-size: 13px;
+        /* Live status chips */
+        .status-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--space-xs);
+            padding: var(--space-2xs) var(--space-sm);
+            border-radius: var(--radius-chip);
+            border: var(--rule-hair) solid var(--color-rule);
+            background: var(--color-paper-3);
+            font-size: var(--text-xs);
             font-weight: 500;
-            cursor: pointer;
-            transition: opacity 0.2s;
+            color: var(--color-muted);
             white-space: nowrap;
         }
 
-        .btn:hover {
-            opacity: 0.9;
+        .status-chip.connected {
+            background: var(--color-ok-soft);
+            border-color: color-mix(in oklab, var(--color-ok) 45%, var(--color-rule));
+            color: var(--color-ok);
+        }
+
+        .status-chip.disconnected {
+            background: var(--color-bad-soft);
+            border-color: color-mix(in oklab, var(--color-bad) 45%, var(--color-rule));
+            color: var(--color-bad);
+        }
+
+        .status-chip.is-dirty {
+            background: var(--color-accent-soft);
+            border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-rule));
+            color: var(--color-accent);
+        }
+
+        .status-chip.is-saved {
+            background: var(--color-paper-3);
+            border-color: color-mix(in oklab, var(--color-ok) 35%, var(--color-rule));
+            color: var(--color-ink-2);
+        }
+
+        /* Focus rings — instant, 3:1+ contrast */
+        button:focus-visible,
+        input:focus-visible,
+        select:focus-visible,
+        [tabindex]:focus-visible {
+            outline: 2px solid var(--color-focus);
+            outline-offset: 2px;
+        }
+
+        input[type="text"]:focus-visible,
+        input[type="number"]:focus-visible {
+            outline: 2px solid var(--color-focus);
+            outline-offset: -3px;
+        }
+
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: var(--space-xs);
+            height: var(--control-h);
+            padding: 0 var(--space-md);
+            border-radius: var(--radius-pill);
+            border: var(--rule-hair) solid var(--color-accent);
+            background: var(--color-accent);
+            color: var(--color-accent-ink);
+            font-family: var(--font-body);
+            font-size: var(--text-sm);
+            font-weight: 500;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+        }
+
+        @media (hover: hover) {
+            .btn:hover:not(:disabled) {
+                background: color-mix(in oklab, var(--color-accent) 90%, var(--color-ink));
+            }
+        }
+
+        .btn:active:not(:disabled) {
+            transform: translateY(1px);
+        }
+
+        .btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
         }
 
         .btn-outline {
-            background: transparent;
-            border: 1px solid var(--border);
-            color: var(--text-mute);
+            background: var(--color-paper-2);
+            border-color: var(--color-rule-2);
+            color: var(--color-ink);
         }
 
-        .btn-outline:hover {
-            border-color: var(--text-main);
-            color: var(--text-main);
+        @media (hover: hover) {
+            .btn-outline:hover:not(:disabled) {
+                background: var(--color-paper);
+                border-color: var(--color-ink-2);
+            }
+        }
+
+        .btn-outline.is-active {
+            background: var(--color-accent-soft);
+            border-color: var(--color-accent);
+            color: var(--color-accent);
+        }
+
+        .btn-danger {
+            background: var(--color-paper-2);
+            border-color: color-mix(in oklab, var(--color-bad) 55%, var(--color-rule));
+            color: var(--color-bad);
+        }
+
+        @media (hover: hover) {
+            .btn-danger:hover:not(:disabled) {
+                background: var(--color-bad-soft);
+                border-color: var(--color-bad);
+            }
+        }
+
+        .btn-sm {
+            height: 32px;
+            padding: 0 var(--space-sm);
+            font-size: var(--text-xs);
+        }
+
+        /* Quick-Start Guide Strip */
+        .guide-strip {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: var(--space-md);
+            align-items: start;
+            padding: var(--space-md);
+            margin-bottom: var(--space-lg);
+            background: var(--color-paper-2);
+            border: var(--rule-hair) solid var(--color-rule);
+            border-radius: var(--radius-card);
+        }
+
+        .guide-strip[hidden] {
+            display: none;
+        }
+
+        .guide-steps {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: var(--space-md);
+        }
+
+        .guide-step {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-2xs);
+            padding-left: var(--space-sm);
+            border-left: var(--rule-hair) solid var(--color-rule-2);
+        }
+
+        .guide-step-title {
+            font-size: var(--text-sm);
+            font-weight: 500;
+            color: var(--color-ink);
+        }
+
+        .guide-step-desc {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+            line-height: 1.45;
+        }
+
+        /* Hairline Panels Architecture (Console signature: 1px seams, zero nested cards) */
+        .workspace {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--rule-hair);
+            background: var(--color-rule);
+            border: var(--rule-hair) solid var(--color-rule);
+            border-radius: var(--radius-card);
+            overflow: hidden;
+        }
+
+        .workspace[hidden],
+        [hidden] {
+            display: none !important;
+        }
+
+        @media (min-width: 1024px) {
+            .workspace {
+                grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+            }
+            .workspace--equal {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            }
+        }
+
+        .panel {
+            background: var(--color-paper-2);
+            padding: var(--space-lg);
+            min-width: 0;
+        }
+
+        .panel-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: var(--space-sm);
+            padding-bottom: var(--space-md);
+            margin-bottom: var(--space-md);
+            border-bottom: var(--rule-hair) solid var(--color-rule);
+        }
+
+        .panel-head h2 {
+            font-size: var(--text-lg);
+        }
+
+        .panel-note {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+        }
+
+        /* Measured / numeric typography */
+        .measured {
+            font-family: var(--font-outlier);
+            font-variant-numeric: tabular-nums slashed-zero;
+        }
+
+        /* Left Column: Combined Live Pedal Rows */
+        .pedal-list {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .pedal-row {
+            padding: var(--space-md) 0;
+            border-bottom: var(--rule-hair) solid var(--color-rule);
+        }
+
+        .pedal-row:first-child {
+            padding-top: 0;
+        }
+
+        .pedal-row:last-child {
+            padding-bottom: 0;
+            border-bottom: none;
+        }
+
+        .pedal-row-top {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: var(--space-sm);
+            margin-bottom: var(--space-xs);
+        }
+
+        .pedal-name-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--space-xs);
+            padding: var(--space-3xs) var(--space-xs);
+            margin-left: calc(var(--space-xs) * -1);
+            border: var(--rule-hair) solid transparent;
+            border-radius: var(--radius-chip);
+            background: transparent;
+            color: var(--color-ink);
+            font-family: var(--font-body);
+            font-size: var(--text-base);
+            font-weight: 500;
+            cursor: pointer;
+        }
+
+        @media (hover: hover) {
+            .pedal-name-btn:hover {
+                background: var(--color-paper);
+            }
+        }
+
+        .pedal-name-btn.is-editing {
+            color: var(--color-accent);
+        }
+
+        .pedal-tag {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+            font-weight: 400;
+        }
+
+        .pedal-readouts {
+            display: flex;
+            align-items: baseline;
+            gap: var(--space-sm);
+        }
+
+        .raw-readout {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+        }
+
+        .out-readout {
+            font-size: var(--text-lg);
+            font-weight: 500;
+            color: var(--color-ink);
+            min-width: 6ch;
+            text-align: right;
+        }
+
+        /* Dual-track meter using GPU transform scaleX */
+        .meter-stack {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-2xs);
+            margin-bottom: var(--space-sm);
+        }
+
+        .meter-track {
+            width: 100%;
+            height: 10px;
+            background: var(--color-paper-3);
+            border-radius: var(--radius-chip);
+            overflow: hidden;
+            border: var(--rule-hair) solid var(--color-rule);
+        }
+
+        .meter-track--raw {
+            height: 5px;
+            border: none;
+        }
+
+        .bar-fill {
+            width: 100%;
+            height: 100%;
+            transform-origin: left center;
+            transform: scaleX(0);
+            transition: transform var(--dur-micro) linear;
+            background: var(--color-cool);
+        }
+
+        .bar-fill--raw {
+            background: var(--color-rule-2);
+        }
+
+        /* Calibration grid per pedal */
+        .cal-controls {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: var(--space-xs);
+            align-items: end;
+        }
+
+        .cal-pair {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-2xs);
+        }
+
+        .cal-pair label {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+        }
+
+        .cal-input-group {
+            display: flex;
+            gap: var(--space-2xs);
+        }
+
+        input[type="number"],
+        input[type="text"] {
+            height: var(--control-h);
+            background: var(--color-paper-3);
+            border: var(--rule-hair) solid var(--color-muted);
+            color: var(--color-ink);
+            padding: 0 var(--space-xs);
+            border-radius: var(--radius-pill);
+            font-family: var(--font-outlier);
+            font-size: var(--text-sm);
+            font-variant-numeric: tabular-nums;
+            width: 100%;
+            min-width: 0;
+        }
+
+        input[type="text"] {
+            font-family: var(--font-body);
+        }
+
+        .cal-pair .btn-sm {
+            height: var(--control-h);
+            flex-shrink: 0;
+        }
+
+        .cal-meta-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-top: var(--space-xs);
+        }
+
+        .check-label {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--space-sm);
+            font-size: var(--text-xs);
+            color: var(--color-ink-2);
+            cursor: pointer;
+            user-select: none;
+            min-height: 28px;
+        }
+
+        input[type="checkbox"] {
+            appearance: none;
+            -webkit-appearance: none;
+            position: relative;
+            width: 36px;
+            height: 20px;
+            margin: 0;
+            flex-shrink: 0;
+            background: var(--color-paper-3);
+            border: var(--rule-hair) solid var(--color-rule-2);
+            border-radius: 999px;
+            cursor: pointer;
+            transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+        }
+
+        input[type="checkbox"]::after {
+            content: "";
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--color-muted);
+            transition: transform var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+        }
+
+        input[type="checkbox"]:checked {
+            background: var(--color-accent-soft);
+            border-color: var(--color-accent);
+        }
+
+        input[type="checkbox"]:checked::after {
+            transform: translateX(16px);
+            background: var(--color-accent);
+        }
+
+        @media (hover: hover) {
+            input[type="checkbox"]:hover {
+                border-color: var(--color-ink-2);
+            }
+        }
+
+        /* Right Column: Tuning Workbench */
+        .tabs {
+            display: flex;
+            gap: var(--space-xs);
+            margin-bottom: var(--space-md);
+            border-bottom: var(--rule-hair) solid var(--color-rule);
+            padding-bottom: var(--space-sm);
+        }
+
+        .tab {
+            height: var(--control-h);
+            padding: 0 var(--space-md);
+            background: transparent;
+            border: var(--rule-hair) solid var(--color-rule);
+            border-radius: var(--radius-pill);
+            color: var(--color-muted);
+            font-family: var(--font-body);
+            font-size: var(--text-sm);
+            font-weight: 500;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+        }
+
+        @media (hover: hover) {
+            .tab:hover {
+                color: var(--color-ink);
+                border-color: var(--color-rule-2);
+            }
+        }
+
+        .tab.active {
+            background: var(--color-accent-soft);
+            border-color: var(--color-accent);
+            color: var(--color-accent);
+        }
+
+        .chart-header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: var(--space-xs);
+            margin-bottom: var(--space-xs);
+        }
+
+        .chart-title {
+            font-size: var(--text-sm);
+            font-weight: 500;
+            color: var(--color-ink-2);
+        }
+
+        .chart-live-coords {
+            font-size: var(--text-xs);
+            color: var(--color-cool);
+        }
+
+        .chart-stage {
+            height: 330px;
+            position: relative;
+            background: var(--color-paper-3);
+            border: var(--rule-hair) solid var(--color-rule);
+            border-radius: var(--radius-pill);
+            padding: var(--space-sm);
+            margin-bottom: var(--space-xs);
+            touch-action: none;
+        }
+
+        .chart-hint {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+            margin-bottom: var(--space-md);
+        }
+
+        .toolbar-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--space-md);
+            padding: var(--space-md) 0;
+            border-top: var(--rule-hair) solid var(--color-rule);
+            border-bottom: var(--rule-hair) solid var(--color-rule);
+        }
+
+        @media (min-width: 720px) {
+            .toolbar-row {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            }
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-xs);
+            min-width: 0;
+        }
+
+        .control-group-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: var(--space-xs);
+        }
+
+        .control-group-title {
+            font-size: var(--text-sm);
+            font-weight: 500;
+            color: var(--color-ink);
         }
 
         .btn-group {
             display: flex;
-            gap: 5px;
-            margin-bottom: 10px;
+            gap: var(--space-xs);
             flex-wrap: wrap;
         }
 
-        .inputs-row {
+        .tuning-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            gap: var(--space-lg);
+            padding-top: var(--space-md);
+        }
+
+        @media (min-width: 720px) {
+            .tuning-grid {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            }
+        }
+
+        .form-group {
+            margin-bottom: var(--space-md);
+        }
+
+        .form-group:last-child {
+            margin-bottom: 0;
+        }
+
+        .form-group label {
             display: flex;
-            gap: 5px;
-            align-items: center;
-            margin-bottom: 8px;
+            align-items: baseline;
+            justify-content: space-between;
+            font-size: var(--text-sm);
+            color: var(--color-ink-2);
+            margin-bottom: var(--space-2xs);
         }
 
-        .inputs-row label {
-            width: 50px;
-            font-size: 13px;
-            font-weight: 600;
-            color: var(--text-mute);
-        }
-
-        input[type="number"] {
-            background: #0f1720;
-            border: 1px solid #1e293b;
-            color: white;
-            padding: 6px;
-            border-radius: 4px;
-            width: 60px;
-            font-size: 13px;
-            text-align: right;
+        .field-help {
+            display: block;
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+            margin-top: var(--space-2xs);
+            min-height: 1lh;
         }
 
         input[type="range"] {
             width: 100%;
             height: 6px;
-            background: #0f1720;
-            border-radius: 5px;
-            outline: none;
-            -webkit-appearance: none;
-        }
-
-        input[type="text"] {
-            background: #0f1720;
-            border: 1px solid #1e293b;
-            color: white;
-            padding: 6px;
-            border-radius: 4px;
-            width: 100%;
-            box-sizing: border-box;
-        }
-
-        .tabs {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 20px;
-        }
-
-        .tab {
-            background: transparent;
-            border: 1px solid var(--border);
-            padding: 8px 16px;
-            border-radius: 6px;
+            margin: var(--space-xs) 0;
+            background: var(--color-paper-3);
+            border-radius: var(--radius-chip);
+            border: var(--rule-hair) solid var(--color-rule);
+            accent-color: var(--color-accent);
             cursor: pointer;
-            color: var(--text-mute);
         }
 
-        .tab.active {
-            background: var(--accent);
-            color: white;
-            border-color: var(--accent);
-        }
-
-        .form-group {
-            margin-bottom: 12px;
-        }
-
-        .form-group label {
-            display: block;
-            font-size: 12px;
-            color: var(--text-mute);
-            margin-bottom: 4px;
-        }
-
+        /* Profiles & Firmware View */
         .profile-list {
-            max-height: 150px;
+            max-height: 220px;
             overflow-y: auto;
-            background: #0f1720;
-            border: 1px solid #1e293b;
-            border-radius: 4px;
-            margin-bottom: 10px;
+            background: var(--color-paper-3);
+            border: var(--rule-hair) solid var(--color-rule);
+            border-radius: var(--radius-pill);
+            margin-bottom: var(--space-md);
         }
 
         .profile-item {
-            padding: 8px;
-            font-size: 13px;
+            padding: var(--space-sm) var(--space-md);
+            font-size: var(--text-sm);
+            color: var(--color-ink-2);
             cursor: pointer;
             display: flex;
             justify-content: space-between;
             align-items: center;
+            border-bottom: var(--rule-hair) solid var(--color-rule);
+            transition: background-color var(--dur-micro) var(--ease-out);
         }
 
-        .profile-item:hover {
-            background: #1e293b;
+        .profile-item:last-child {
+            border-bottom: none;
+        }
+
+        @media (hover: hover) {
+            .profile-item:hover {
+                background: var(--color-paper-2);
+            }
         }
 
         .profile-item.selected {
-            background: #3b82f6;
-            color: white;
+            background: var(--color-accent-soft);
+            color: var(--color-accent);
+            font-weight: 500;
+        }
+
+        .profile-empty {
+            padding: var(--space-md);
+            font-size: var(--text-sm);
+            color: var(--color-muted);
+        }
+
+        .inline-row {
+            display: flex;
+            gap: var(--space-xs);
+            align-items: center;
+            margin-bottom: var(--space-sm);
+        }
+
+        .section-divider {
+            padding-top: var(--space-md);
+            margin-top: var(--space-md);
+            border-top: var(--rule-hair) solid var(--color-rule);
+        }
+
+        .feedback-line {
+            min-height: 1lh;
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+            margin-top: var(--space-xs);
+        }
+
+        .feedback-line.is-ok {
+            color: var(--color-ok);
+        }
+
+        .feedback-line.is-bad {
+            color: var(--color-bad);
+        }
+
+        .file-picker-row {
+            display: flex;
+            align-items: center;
+            gap: var(--space-sm);
+            margin-bottom: var(--space-sm);
+        }
+
+        .file-name-label {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
+
+        .progress-track {
+            display: none;
+            width: 100%;
+            height: 8px;
+            background: var(--color-paper-3);
+            border: var(--rule-hair) solid var(--color-rule);
+            border-radius: var(--radius-chip);
+            overflow: hidden;
+            margin-top: var(--space-sm);
+        }
+
+        .progress-fill {
+            width: 100%;
+            height: 100%;
+            background: var(--color-accent);
+            transform-origin: left center;
+            transform: scaleX(0);
+            transition: transform var(--dur-micro) linear;
+        }
+
+        .diag-list {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: var(--space-sm);
+            margin: 0;
+            padding: var(--space-md) 0 0;
+            border-top: var(--rule-hair) solid var(--color-rule);
+        }
+
+        .diag-list dt {
+            font-size: var(--text-xs);
+            color: var(--color-muted);
+            margin-bottom: var(--space-3xs);
+        }
+
+        .diag-list dd {
+            margin: 0;
+            font-size: var(--text-sm);
+            color: var(--color-ink);
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 760px) {
+            .container {
+                padding: var(--space-sm) var(--space-md) var(--space-lg);
+            }
+            .guide-steps {
+                grid-template-columns: minmax(0, 1fr);
+            }
+            .diag-list {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+
+        @media (pointer: coarse) {
+            .btn, .nav-tab, .tab {
+                min-height: 44px;
+            }
+            .check-label {
+                min-height: 44px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                transition: none !important;
+                animation: none !important;
+            }
         }
     </style>
 </head>
 
 <body>
-
     <div class="container">
-        <header>
-            <h1>G25 S3</h1>
-            <div class="status" id="wsStatus">
-                <div class="status-dot"></div>
-                <span>Disconnected</span>
+        <header class="topbar">
+            <div class="brand">
+                <h1>G25 S3 Pedals</h1>
+                <span class="brand-sub">USB 12-bit pedal calibration and response curves</span>
             </div>
 
+            <nav class="nav-tabs" aria-label="Workspace views">
+                <button type="button" class="nav-tab is-active" id="navTuning" onclick="switchView('tuning')">Calibrate &amp; Tune</button>
+                <button type="button" class="nav-tab" id="navDevice" onclick="switchView('device')">Profiles &amp; Firmware</button>
+            </nav>
+
+            <div class="topbar-actions">
+                <button type="button" class="btn btn-outline btn-sm" id="btnShowGuide" onclick="showGuide()" hidden>Show guide</button>
+                <span class="status-chip disconnected" id="wsStatus" role="status" aria-live="polite">
+                    <span>Disconnected</span>
+                </span>
+                <span class="status-chip is-saved" id="dirtyStatus" role="status">Saved to NVS</span>
+                <button type="button" class="btn" id="btnSaveFlash" onclick="saveConfig(false)">Save to NVS</button>
+            </div>
         </header>
 
-        <div class="grid">
-            <!-- LEFT COLUMN -->
-            <div style="display:flex; flex-direction:column;">
-
-                <!-- NAVIGATION -->
-                <!-- NAVIGATION -->
-                <div class="card" style="padding: 10px; display:flex; gap:10px;">
-                    <div style="font-weight:bold; color:var(--text-main); padding: 8px;">G25 Pedal S3 Config</div>
+        <!-- First-time user guide -->
+        <section class="guide-strip" id="guideStrip" aria-label="Quick start guide">
+            <div class="guide-steps">
+                <div class="guide-step">
+                    <span class="guide-step-title">1. Calibrate physical travel</span>
+                    <span class="guide-step-desc">With your foot off each pedal, click Set 0%. Press fully down and click Set 100%.</span>
                 </div>
-
-                <!-- PEDALS VIEW -->
-                <div id="viewPedals">
-                    <div class="card">
-                        <h2>Live Monitor</h2>
-                        <div class="live-bars">
-                            <div class="bar-group">
-                                <div class="label-row">
-                                    <span style="color:var(--gas-color)">THROTTLE</span>
-                                    <span style="font-family:monospace; font-size:12px;">
-                                        <span id="lblGasRaw" style="color:var(--text-mute)">Input (Raw)</span> <span
-                                            style="color:var(--text-mute)">➜</span> <span id="lblGasOut"
-                                            style="color:#fff; font-weight:bold;">Output (Final)</span>
-                                    </span>
-                                </div>
-                                <div class="label-row" style="margin-bottom:2px">
-                                    <span id="valGasRaw" style="color:var(--text-mute)">0%</span>
-                                    <span id="valGas" style="color:#fff; font-weight:bold;">0%</span>
-                                </div>
-                                <div class="bar-bg" style="margin-bottom:2px">
-                                    <div class="bar-fill" id="barGasRaw" style="background:#475569; height:4px;"></div>
-                                </div>
-                                <div class="bar-bg">
-                                    <div class="bar-fill" id="barGas" style="background:var(--gas-color)"></div>
-                                </div>
-                            </div>
-
-                            <div class="bar-group">
-                                <div class="label-row">
-                                    <span style="color:var(--brake-color)">BRAKE</span>
-                                    <span style="font-family:monospace; font-size:12px;">
-                                        <span style="color:var(--text-mute)">Input</span> ➜ <span
-                                            style="color:#fff; font-weight:bold;">Output</span>
-                                    </span>
-                                </div>
-                                <div class="label-row" style="margin-bottom:2px">
-                                    <span id="valBrakeRaw" style="color:var(--text-mute)">0%</span>
-                                    <span id="valBrake" style="color:#fff; font-weight:bold;">0%</span>
-                                    </span>
-                                </div>
-                                <div class="bar-bg" style="margin-bottom:2px">
-                                    <div class="bar-fill" id="barBrakeRaw" style="background:#475569; height:4px;">
-                                    </div>
-                                </div>
-                                <div class="bar-bg">
-                                    <div class="bar-fill" id="barBrake" style="background:var(--brake-color)"></div>
-                                </div>
-                            </div>
-
-                            <div class="bar-group">
-                                <div class="label-row">
-                                    <span style="color:var(--clutch-color)">CLUTCH</span>
-                                    <span style="font-family:monospace; font-size:12px;">
-                                        <span style="color:var(--text-mute)">Input</span> ➜ <span
-                                            style="color:#fff; font-weight:bold;">Output</span>
-                                    </span>
-                                </div>
-                                <div class="label-row" style="margin-bottom:2px">
-                                    <span id="valClutchRaw" style="color:var(--text-mute)">0%</span>
-                                    <span id="valClutch" style="color:#fff; font-weight:bold;">0%</span>
-                                    </span>
-                                </div>
-                                <div class="bar-bg" style="margin-bottom:2px">
-                                    <div class="bar-fill" id="barClutchRaw" style="background:#475569; height:4px;">
-                                    </div>
-                                </div>
-                                <div class="bar-bg">
-                                    <div class="bar-fill" id="barClutch" style="background:var(--clutch-color)"></div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <h2>Calibration</h2>
-                        <div style="margin-bottom: 15px;">
-                            <div class="inputs-row">
-                                <label style="color:var(--gas-color)">THROTTLE</label>
-                                <input type="number" id="gasMin">
-                                <button class="btn btn-outline" onclick="btnSample('gas','min')">Min</button>
-                                <input type="number" id="gasMax">
-                                <button class="btn btn-outline" onclick="btnSample('gas','max')">Max</button>
-                            </div>
-                            <div
-                                style="display:flex; align-items:center; gap:8px; font-size:12px; margin-left: 55px; margin-bottom:10px; color:var(--text-mute)">
-                                <input type="checkbox" id="gasInverted"> Inverted
-                            </div>
-                        </div>
-
-                        <div style="margin-bottom: 15px;">
-                            <div class="inputs-row">
-                                <label style="color:var(--brake-color)">BRAKE</label>
-                                <input type="number" id="brakeMin">
-                                <button class="btn btn-outline" onclick="btnSample('brake','min')">Min</button>
-                                <input type="number" id="brakeMax">
-                                <button class="btn btn-outline" onclick="btnSample('brake','max')">Max</button>
-                            </div>
-                            <div
-                                style="display:flex; align-items:center; gap:8px; font-size:12px; margin-left: 55px; margin-bottom:10px; color:var(--text-mute)">
-                                <input type="checkbox" id="brakeInverted"> Inverted
-                            </div>
-                        </div>
-
-                        <div>
-                            <div class="inputs-row">
-                                <label style="color:var(--clutch-color)">CLUTCH</label>
-                                <input type="number" id="clutchMin">
-                                <button class="btn btn-outline" onclick="btnSample('clutch','min')">Min</button>
-                                <input type="number" id="clutchMax">
-                                <button class="btn btn-outline" onclick="btnSample('clutch','max')">Max</button>
-                            </div>
-                            <div
-                                style="display:flex; align-items:center; gap:8px; font-size:12px; margin-left: 55px; margin-bottom:10px; color:var(--text-mute)">
-                                <input type="checkbox" id="clutchInverted"> Inverted
-                            </div>
-                        </div>
-                        <div style="margin-top: 15px; border-top: 1px solid var(--border); padding-top: 10px;">
-                            <button class="btn" style="width:100%" onclick="saveConfig(false)">Save All to
-                                Flash</button>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <h2>Device Profiles</h2>
-                        <div id="profileList" class="profile-list">Loading...</div>
-                        <div style="display:flex; gap:5px; margin-bottom:10px;">
-                            <input type="text" id="profileName" placeholder="Profile Name">
-                            <button class="btn" onclick="devSaveProfile()">Save</button>
-                        </div>
-                        <div
-                            style="display:flex; gap:5px; margin-bottom:15px; border-bottom:1px solid var(--border); padding-bottom:15px;">
-                            <button class="btn" style="flex:1" onclick="devLoadProfile()">Load Selected</button>
-                            <button class="btn btn-outline"
-                                style="flex:1; border-color:var(--danger); color:var(--danger);"
-                                onclick="devDeleteProfile()">Delete</button>
-                        </div>
-
-                        <h3>PC Backup</h3>
-                        <div style="display:flex; gap:10px">
-                            <button class="btn btn-outline" onclick="downloadProfile()" style="flex:1">Export
-                                File</button>
-                            <button class="btn btn-outline" onclick="uploadProfile()" style="flex:1">Import
-                                File</button>
-                            <input type="file" id="fileInput" style="display:none" onchange="handleFileSelect(event)">
-                        </div>
-
-                        <div style="margin-top:20px; border-top:1px solid var(--border); padding-top:15px;">
-                            <h3>Wireless Update (OTA)</h3>
-                            <p style="font-size:12px; color:var(--text-mute); margin-top:0;">Upload firmware.bin or littlefs.bin</p>
-                            <div style="display:flex; flex-direction:column; gap:8px;">
-                                <input type="file" id="otaFile" accept=".bin" style="font-size:12px; color:var(--text-mute);">
-                                <button id="btnOtaUpload" class="btn btn-outline" onclick="startOtaUpload()" style="width:100%;">Upload & Flash</button>
-                                <div id="otaProgressWrapper" style="display:none; background:#1e293b; height:12px; border-radius:6px; overflow:hidden;">
-                                    <div id="otaProgressBar" style="height:100%; width:0%; background:var(--accent); transition:width 0.2s;"></div>
-                                </div>
-                                <span id="otaStatusText" style="font-size:12px; color:var(--text-mute);"></span>
-                            </div>
-                        </div>
-                    </div>
+                <div class="guide-step">
+                    <span class="guide-step-title">2. Shape response curve</span>
+                    <span class="guide-step-desc">Pick a pedal on the right and drag points or pick a preset. All changes test live on your PC.</span>
                 </div>
-
-
-
+                <div class="guide-step">
+                    <span class="guide-step-title">3. Save permanently</span>
+                    <span class="guide-step-desc">Live edits stay in RAM until you click Save to NVS in the top bar.</span>
+                </div>
             </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="dismissGuide()">Hide guide</button>
+        </section>
 
-            <!-- RIGHT COLUMN -->
-            <!-- We only show Pedal Tuning when in Pedals view, but simpler to just hide the whole column or swap content -->
-            <!-- Actually, let's keep the layout simple. -->
-            <div id="colRight" class="card">
-                <h2>Pedal Tuning</h2>
-                <div class="tabs">
-                    <div class="tab active" onclick="setTab('gas')">Throttle</div>
-                    <div class="tab" onclick="setTab('brake')">Brake</div>
-                    <div class="tab" onclick="setTab('clutch')">Clutch</div>
+        <!-- VIEW 1: CALIBRATE & TUNE -->
+        <main id="viewTuning" class="workspace">
+            <!-- LEFT PANEL: LIVE MONITOR & CALIBRATION -->
+            <section class="panel" aria-labelledby="headingCalibration">
+                <div class="panel-head">
+                    <h2 id="headingCalibration">Live Pedals &amp; Calibration</h2>
+                    <span class="panel-note">12-bit (0 to 4095)</span>
+                </div>
+
+                <div class="cal-meta-row" style="margin-bottom:var(--space-sm);">
+                    <button type="button" class="btn btn-outline btn-sm" id="btnAutoCal" onclick="toggleAutoCal()">Auto-calibrate</button>
+                    <span class="panel-note" id="autoCalHint" style="flex:1;margin-left:var(--space-sm);text-align:right;">Press each pedal through full travel.</span>
+                </div>
+
+                <div class="pedal-list">
+                    <!-- THROTTLE -->
+                    <div class="pedal-row" data-pedal="gas">
+                        <div class="pedal-row-top">
+                            <button type="button" class="pedal-name-btn is-editing" id="rowBtnGas" onclick="setTab('gas')">
+                                Throttle <span class="pedal-tag">(X axis)</span>
+                            </button>
+                            <div class="pedal-readouts">
+                                <span class="raw-readout measured">Raw <span id="valGasRaw">0.0%</span> (<span id="adcGasRaw">0</span>)</span>
+                                <span class="out-readout measured" id="valGas">0.0%</span>
+                            </div>
+                        </div>
+                        <div class="meter-stack" aria-label="Throttle output and raw sensor level">
+                            <div class="meter-track">
+                                <div class="bar-fill" id="barGas"></div>
+                            </div>
+                            <div class="meter-track meter-track--raw">
+                                <div class="bar-fill bar-fill--raw" id="barGasRaw"></div>
+                            </div>
+                        </div>
+                        <div class="cal-controls">
+                            <div class="cal-pair">
+                                <label for="gasMin">Rest (0%)</label>
+                                <div class="cal-input-group">
+                                    <input type="number" id="gasMin" min="0" max="4095">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('gas','min')" title="Capture current resting reading as 0%">Set 0%</button>
+                                </div>
+                            </div>
+                            <div class="cal-pair">
+                                <label for="gasMax">Full press (100%)</label>
+                                <div class="cal-input-group">
+                                    <input type="number" id="gasMax" min="0" max="4095">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('gas','max')" title="Capture current pressed reading as 100%">Set 100%</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="cal-meta-row">
+                            <label class="check-label">
+                                <input type="checkbox" id="gasInverted"> Invert axis direction
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- BRAKE -->
+                    <div class="pedal-row" data-pedal="brake">
+                        <div class="pedal-row-top">
+                            <button type="button" class="pedal-name-btn" id="rowBtnBrake" onclick="setTab('brake')">
+                                Brake <span class="pedal-tag">(Y axis)</span>
+                            </button>
+                            <div class="pedal-readouts">
+                                <span class="raw-readout measured">Raw <span id="valBrakeRaw">0.0%</span> (<span id="adcBrakeRaw">0</span>)</span>
+                                <span class="out-readout measured" id="valBrake">0.0%</span>
+                            </div>
+                        </div>
+                        <div class="meter-stack" aria-label="Brake output and raw sensor level">
+                            <div class="meter-track">
+                                <div class="bar-fill" id="barBrake"></div>
+                            </div>
+                            <div class="meter-track meter-track--raw">
+                                <div class="bar-fill bar-fill--raw" id="barBrakeRaw"></div>
+                            </div>
+                        </div>
+                        <div class="cal-controls">
+                            <div class="cal-pair">
+                                <label for="brakeMin">Rest (0%)</label>
+                                <div class="cal-input-group">
+                                    <input type="number" id="brakeMin" min="0" max="4095">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('brake','min')" title="Capture current resting reading as 0%">Set 0%</button>
+                                </div>
+                            </div>
+                            <div class="cal-pair">
+                                <label for="brakeMax">Full press (100%)</label>
+                                <div class="cal-input-group">
+                                    <input type="number" id="brakeMax" min="0" max="4095">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('brake','max')" title="Capture current pressed reading as 100%">Set 100%</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="cal-meta-row">
+                            <label class="check-label">
+                                <input type="checkbox" id="brakeInverted"> Invert axis direction
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- CLUTCH -->
+                    <div class="pedal-row" data-pedal="clutch">
+                        <div class="pedal-row-top">
+                            <button type="button" class="pedal-name-btn" id="rowBtnClutch" onclick="setTab('clutch')">
+                                Clutch <span class="pedal-tag">(Z axis)</span>
+                            </button>
+                            <div class="pedal-readouts">
+                                <span class="raw-readout measured">Raw <span id="valClutchRaw">0.0%</span> (<span id="adcClutchRaw">0</span>)</span>
+                                <span class="out-readout measured" id="valClutch">0.0%</span>
+                            </div>
+                        </div>
+                        <div class="meter-stack" aria-label="Clutch output and raw sensor level">
+                            <div class="meter-track">
+                                <div class="bar-fill" id="barClutch"></div>
+                            </div>
+                            <div class="meter-track meter-track--raw">
+                                <div class="bar-fill bar-fill--raw" id="barClutchRaw"></div>
+                            </div>
+                        </div>
+                        <div class="cal-controls">
+                            <div class="cal-pair">
+                                <label for="clutchMin">Rest (0%)</label>
+                                <div class="cal-input-group">
+                                    <input type="number" id="clutchMin" min="0" max="4095">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('clutch','min')" title="Capture current resting reading as 0%">Set 0%</button>
+                                </div>
+                            </div>
+                            <div class="cal-pair">
+                                <label for="clutchMax">Full press (100%)</label>
+                                <div class="cal-input-group">
+                                    <input type="number" id="clutchMax" min="0" max="4095">
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('clutch','max')" title="Capture current pressed reading as 100%">Set 100%</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="cal-meta-row">
+                            <label class="check-label">
+                                <input type="checkbox" id="clutchInverted"> Invert axis direction
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- RIGHT PANEL: CURVE & FINE TUNING -->
+            <section class="panel" id="colRight" aria-labelledby="headingTuning">
+                <div class="panel-head">
+                    <h2 id="headingTuning">Response Tuning</h2>
+                    <span class="panel-note" id="tuningTargetLabel">Editing Throttle</span>
+                </div>
+
+                <div class="tabs" role="tablist" aria-label="Select pedal to tune">
+                    <button type="button" class="tab active" role="tab" aria-selected="true" onclick="setTab('gas')">Throttle</button>
+                    <button type="button" class="tab" role="tab" aria-selected="false" onclick="setTab('brake')">Brake</button>
+                    <button type="button" class="tab" role="tab" aria-selected="false" onclick="setTab('clutch')">Clutch</button>
                 </div>
 
                 <div id="configPanel">
-                    <div
-                        style="height:350px; position:relative; margin-bottom:20px; background:#0f1720; border-radius:8px; border:1px solid #1e293b; padding:10px;">
-                        <canvas id="curveChart"></canvas>
+                    <div class="chart-header">
+                        <span class="chart-title">Pedal travel to game signal curve</span>
+                        <span class="chart-live-coords measured" id="chartCoords">Live: 0.0% in / 0.0% out</span>
                     </div>
 
-                    <h3 style="margin-bottom:8px">Curve Presets</h3>
-                    <div class="btn-group">
-                        <button class="btn btn-outline" onclick="applyPreset('linear')">Linear</button>
-                        <button class="btn btn-outline" onclick="applyPreset('progressive')">Progressive</button>
-                        <button class="btn btn-outline" onclick="applyPreset('sigmoidal')">S-Shape</button>
-                        <button class="btn btn-outline" onclick="applyPreset('aggressive')">Aggressive</button>
+                    <div class="chart-stage">
+                        <canvas id="curveChart" aria-label="Interactive 11-point pedal response curve chart"></canvas>
                     </div>
+                    <p class="chart-hint">Click or drag any point vertically to adjust output %. The light-blue dot shows your real-time foot position.</p>
 
-                    <h3 style="margin-bottom:8px">Custom Curves</h3>
-                    <p style="font-size:11px; color:var(--text-mute); margin-top:-5px; margin-bottom:8px;">Hold
-                        <b>Shift</b> + Click to Save current curve to button.
-                    </p>
-                    <div class="btn-group">
-                        <button class="btn btn-outline" onclick="handleCustom(event, 1)">Custom 1</button>
-                        <button class="btn btn-outline" onclick="handleCustom(event, 2)">Custom 2</button>
-                        <button class="btn btn-outline" onclick="handleCustom(event, 3)">Custom 3</button>
-                        <button class="btn btn-outline" onclick="handleCustom(event, 4)">Custom 4</button>
-                    </div>
-
-                    <div style="margin-top:20px; display:grid; grid-template-columns:1fr 1fr; gap:20px;">
-                        <div>
-                            <h3>Deadzones</h3>
-                            <div style="display:flex; gap:10px;">
-                                <div class="form-group">
-                                    <label>Start</label>
-                                    <input type="number" id="inpDzStart" style="width:80px">
-                                </div>
-                                <div class="form-group">
-                                    <label>End</label>
-                                    <input type="number" id="inpDzEnd" style="width:80px">
-                                </div>
+                    <div class="toolbar-row">
+                        <div class="control-group">
+                            <div class="control-group-head">
+                                <span class="control-group-title">Presets</span>
+                            </div>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-outline btn-sm" onclick="applyPreset('linear')">Linear</button>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="applyPreset('progressive')">Progressive</button>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="applyPreset('sigmoidal')">S-Shape</button>
+                                <button type="button" class="btn btn-outline btn-sm" onclick="applyPreset('aggressive')">Aggressive</button>
                             </div>
                         </div>
+
+                        <div class="control-group">
+                            <div class="control-group-head">
+                                <span class="control-group-title">Custom curve slots</span>
+                                <button type="button" class="btn btn-outline btn-sm" id="btnSlotMode" onclick="toggleSlotSaveMode()">Save to slot</button>
+                            </div>
+                            <div class="btn-group">
+                                <button type="button" class="btn btn-outline btn-sm" data-slot="1" onclick="handleCustom(event, 1)">Slot 1</button>
+                                <button type="button" class="btn btn-outline btn-sm" data-slot="2" onclick="handleCustom(event, 2)">Slot 2</button>
+                                <button type="button" class="btn btn-outline btn-sm" data-slot="3" onclick="handleCustom(event, 3)">Slot 3</button>
+                                <button type="button" class="btn btn-outline btn-sm" data-slot="4" onclick="handleCustom(event, 4)">Slot 4</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="tuning-grid">
                         <div>
-                            <h3>Filters & Limits</h3>
                             <div class="form-group">
-                                <label>Smoothing: <span id="lblSmooth">0</span>%</label>
-                                <input type="range" id="inpSmooth" min="0" max="95" step="1">
+                                <label for="inpDzStart">
+                                    <span>Start deadzone</span>
+                                    <span class="panel-note">ADC counts</span>
+                                </label>
+                                <input type="number" id="inpDzStart" min="0" max="1000">
+                                <span class="field-help">Ignores slight pedal rest jitter near 0% (try 10 to 30 if needed).</span>
                             </div>
                             <div class="form-group">
-                                <label>Output Limit: <span id="lblCeil">100</span>%</label>
+                                <label for="inpDzEnd">
+                                    <span>End deadzone</span>
+                                    <span class="panel-note">ADC counts</span>
+                                </label>
+                                <input type="number" id="inpDzEnd" min="0" max="1000">
+                                <span class="field-help">Reaches 100% slightly before hitting the physical mechanical stop.</span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="form-group">
+                                <label for="inpSmooth">
+                                    <span>Input smoothing</span>
+                                    <span class="measured"><span id="lblSmooth">0</span>%</span>
+                                </label>
+                                <input type="range" id="inpSmooth" min="0" max="95" step="1">
+                                <span class="field-help">Filters electrical noise before the curve. Keep low (0 to 15%) for fast response.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="inpCeil">
+                                    <span>Output ceiling</span>
+                                    <span class="measured"><span id="lblCeil">100</span>%</span>
+                                </label>
                                 <input type="range" id="inpCeil" min="10" max="100" step="1">
+                                <span class="field-help">Caps maximum signal sent to PC (helpful to avoid wheel lockups on brake).</span>
+                            </div>
+                            <div class="form-group">
+                                <label class="check-label" for="inpAutoZero">
+                                    <input type="checkbox" id="inpAutoZero">
+                                    <span>Auto-Zero drift compensation</span>
+                                </label>
+                                <span class="field-help">Gently adapts resting 0% within ±80 ADC counts to prevent thermal drag.</span>
                             </div>
                         </div>
                     </div>
                 </div>
+            </section>
+        </main>
+
+        <!-- VIEW 2: PROFILES & FIRMWARE -->
+        <section id="viewDevice" class="workspace workspace--equal" hidden aria-label="Device profiles, backup, and firmware updates">
+            <!-- LEFT: PROFILES ON DEVICE -->
+            <div class="panel">
+                <div class="panel-head">
+                    <h2>Device Profiles</h2>
+                    <span class="panel-note">Stored in NVS memory</span>
+                </div>
+
+                <div id="profileList" class="profile-list">
+                    <div class="profile-empty">Loading profiles…</div>
+                </div>
+
+                <div class="inline-row">
+                    <label for="profileName" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Profile name</label>
+                    <input type="text" id="profileName" placeholder="e.g. GT3 Dry">
+                    <button type="button" class="btn btn-outline" onclick="devSaveProfile()">Save Profile</button>
+                </div>
+
+                <div class="inline-row">
+                    <button type="button" class="btn btn-outline" style="flex:1" onclick="devLoadProfile()">Load Selected</button>
+                    <button type="button" class="btn btn-danger" id="btnDeleteProfile" style="flex:1" onclick="devDeleteProfile()">Delete</button>
+                </div>
+                <div class="feedback-line" id="profileFeedback" role="status" aria-live="polite"></div>
+
+                <div class="section-divider">
+                    <div class="panel-head" style="border-bottom:none; padding-bottom:0; margin-bottom:var(--space-sm);">
+                        <h2>PC File Backup</h2>
+                    </div>
+                    <p class="panel-note" style="margin-bottom:var(--space-sm);">Export all pedal settings and custom curves to a JSON file on your computer.</p>
+                    <div class="inline-row" style="margin-bottom:0;">
+                        <button type="button" class="btn btn-outline" onclick="downloadProfile()" style="flex:1">Export JSON</button>
+                        <button type="button" class="btn btn-outline" onclick="uploadProfile()" style="flex:1">Import JSON</button>
+                        <input type="file" id="fileInput" accept=".json,application/json" style="display:none" onchange="handleFileSelect(event)">
+                    </div>
+                    <div class="feedback-line" id="backupFeedback" role="status" aria-live="polite"></div>
+                </div>
             </div>
-        </div>
+
+            <!-- RIGHT: OTA & DEVICE INFO -->
+            <div class="panel">
+                <div class="panel-head">
+                    <h2>Wireless Update (OTA)</h2>
+                    <span class="panel-note">Update over Wi-Fi</span>
+                </div>
+
+                <p class="panel-note" style="margin-bottom:var(--space-md);">
+                    Select a compiled <code>firmware.bin</code> or <code>littlefs.bin</code>. Active calibration and saved profiles live in NVS and are preserved across both updates.
+                </p>
+
+                <div class="file-picker-row">
+                    <input type="file" id="otaFile" accept=".bin" style="display:none" onchange="onOtaFilePicked(event)">
+                    <button type="button" class="btn btn-outline" onclick="document.getElementById('otaFile').click()">Choose .bin file</button>
+                    <span class="file-name-label" id="otaFileName">No file selected</span>
+                </div>
+
+                <div class="cal-meta-row" style="margin-bottom:var(--space-sm);">
+                    <label for="otaPass" class="panel-note">Update password</label>
+                    <input type="password" id="otaPass" autocomplete="current-password" placeholder="required" style="max-width:170px;">
+                </div>
+
+                <button type="button" id="btnOtaUpload" class="btn btn-outline" style="width:100%" onclick="startOtaUpload()">Upload &amp; Flash</button>
+
+                <div id="otaProgressWrapper" class="progress-track">
+                    <div id="otaProgressBar" class="progress-fill"></div>
+                </div>
+                <div class="feedback-line" id="otaStatusText" role="status" aria-live="polite"></div>
+
+                <dl class="diag-list" aria-label="Controller status">
+                    <div>
+                        <dt>Controller IP</dt>
+                        <dd class="measured" id="diagIp">--</dd>
+                    </div>
+                    <div>
+                        <dt>Flash storage</dt>
+                        <dd class="measured" id="diagFs">--</dd>
+                    </div>
+                    <div>
+                        <dt>Uptime</dt>
+                        <dd class="measured" id="diagUptime">--</dd>
+                    </div>
+                </dl>
+            </div>
+        </section>
     </div>
 
     <script>
         const state = {
-            gas: { min: 0, max: 4095, dzStart: 0, dzEnd: 0, inverted: false, curve: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], smooth: 0, ceil: 100 },
-            brake: { min: 0, max: 4095, dzStart: 0, dzEnd: 0, inverted: false, curve: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], smooth: 0, ceil: 100 },
-            clutch: { min: 0, max: 4095, dzStart: 0, dzEnd: 0, inverted: false, curve: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], smooth: 0, ceil: 100 }
+            gas: { min: 0, max: 4095, dzStart: 0, dzEnd: 0, inverted: false, curve: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], smooth: 0, ceil: 100, autoZero: false },
+            brake: { min: 0, max: 4095, dzStart: 0, dzEnd: 0, inverted: false, curve: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], smooth: 0, ceil: 100, autoZero: false },
+            clutch: { min: 0, max: 4095, dzStart: 0, dzEnd: 0, inverted: false, curve: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100], smooth: 0, ceil: 100, autoZero: false }
         };
+        const pedalLabels = { gas: 'Throttle', brake: 'Brake', clutch: 'Clutch' };
         let currentTab = 'gas';
         let rawValues = { gas: 0, brake: 0, clutch: 0 };
         let selectedProfile = null;
+        let slotSaveMode = false;
+        let deleteArmed = false;
+        let deleteArmTimer = null;
+        let isDraggingChart = false;
 
+        // Read Console CSS tokens so Chart.js inherits the exact palette
+        function cssToken(name, fallback) {
+            const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+            return v || fallback;
+        }
 
+        // First-time guide persistence
+        if (localStorage.getItem('g25_hide_guide') === '1') {
+            document.getElementById('guideStrip').hidden = true;
+            document.getElementById('btnShowGuide').hidden = false;
+        }
+        function dismissGuide() {
+            document.getElementById('guideStrip').hidden = true;
+            document.getElementById('btnShowGuide').hidden = false;
+            localStorage.setItem('g25_hide_guide', '1');
+        }
+        function showGuide() {
+            document.getElementById('guideStrip').hidden = false;
+            document.getElementById('btnShowGuide').hidden = true;
+            localStorage.removeItem('g25_hide_guide');
+        }
+
+        // View switching
+        function switchView(view) {
+            const isTuning = view === 'tuning';
+            document.getElementById('viewTuning').hidden = !isTuning;
+            document.getElementById('viewDevice').hidden = isTuning;
+            document.getElementById('navTuning').classList.toggle('is-active', isTuning);
+            document.getElementById('navDevice').classList.toggle('is-active', !isTuning);
+            if (!isTuning) {
+                listProfiles();
+            } else if (chart) {
+                chart.resize();
+            }
+        }
+
+        // Dirty vs saved state
+        function setDirtyState(dirty) {
+            const chip = document.getElementById('dirtyStatus');
+            if (dirty) {
+                chip.textContent = 'Unsaved in RAM';
+                chip.classList.remove('is-saved');
+                chip.classList.add('is-dirty');
+            } else {
+                chip.textContent = 'Saved to NVS';
+                chip.classList.remove('is-dirty');
+                chip.classList.add('is-saved');
+            }
+        }
+
+        function setFeedback(id, msg, tone = '') {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('is-ok', 'is-bad');
+            if (tone === 'ok') el.classList.add('is-ok');
+            if (tone === 'bad') el.classList.add('is-bad');
+        }
 
         // CHART
         const ctx = document.getElementById('curveChart').getContext('2d');
         let chart;
 
         function initChart() {
-            // Convert simple array [0,10...] to scatter format [{x:0,y:0}...]
-            const curvePoints = state[currentTab].curve.map((y, i) => ({ x: i * 10, y: y }));
+            const curveColor = cssToken('--color-accent', '#4da3ff');
+            const curveFill = cssToken('--color-chart-fill', 'rgba(77, 163, 255, 0.14)');
+            const dotColor = cssToken('--color-cool', '#7fd4eb');
+            const gridColor = cssToken('--color-rule', '#333942');
+            const tickColor = cssToken('--color-muted', '#9aa2af');
 
-            const data = {
-                datasets: [
-                    {
-                        label: 'Output',
-                        data: curvePoints,
-                        borderColor: '#3b82f6',
-                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                        tension: 0.4,
-                        fill: true,
-                        pointRadius: 6
-                    },
-                    {
-                        type: 'scatter',
-                        data: [{ x: 0, y: 0 }],
-                        backgroundColor: '#ef4444',
-                        pointRadius: 8
-                    }
-                ]
-            };
+            const curvePoints = state[currentTab].curve.map((y, i) => ({ x: i * 10, y: y }));
 
             chart = new Chart(ctx, {
                 type: 'line',
-                data: data,
+                data: {
+                    datasets: [
+                        {
+                            label: 'Response curve',
+                            data: curvePoints,
+                            borderColor: curveColor,
+                            backgroundColor: curveFill,
+                            borderWidth: 2,
+                            tension: 0.35,
+                            fill: true,
+                            pointRadius: 6,
+                            pointHoverRadius: 8,
+                            pointBackgroundColor: curveColor
+                        },
+                        {
+                            type: 'scatter',
+                            label: 'Live position',
+                            data: [{ x: 0, y: 0 }],
+                            backgroundColor: dotColor,
+                            borderColor: cssToken('--color-paper-3', '#12151a'),
+                            borderWidth: 2,
+                            pointRadius: 8
+                        }
+                    ]
+                },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
+                    animation: false,
                     scales: {
                         x: {
                             type: 'linear',
                             min: 0,
                             max: 100,
-                            title: { display: true, text: 'Input %' },
-                            grid: { color: '#1e293b' },
-                            ticks: { stepSize: 10 }
+                            title: { display: true, text: 'Physical pedal travel (%)', color: tickColor },
+                            grid: { color: gridColor },
+                            ticks: { stepSize: 10, color: tickColor }
                         },
-                        y: { min: 0, max: 100, title: { display: true, text: 'Output %' }, grid: { color: '#1e293b' } }
+                        y: {
+                            min: 0,
+                            max: 100,
+                            title: { display: true, text: 'PC output (%)', color: tickColor },
+                            grid: { color: gridColor },
+                            ticks: { stepSize: 20, color: tickColor }
+                        }
                     },
-                    plugins: { legend: { display: false } }
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (item) => `${item.parsed.x.toFixed(0)}% travel -> ${item.parsed.y.toFixed(0)}% output`
+                            }
+                        }
+                    }
                 }
             });
 
-            ctx.canvas.onclick = (e) => {
+            const updateChartPointFromEvent = (e) => {
                 const canvasPosition = Chart.helpers.getRelativePosition(e, chart);
                 const xVal = chart.scales.x.getValueForPixel(canvasPosition.x);
                 const yVal = chart.scales.y.getValueForPixel(canvasPosition.y);
 
-                // Snap xVal to nearest 10
                 const snapX = Math.round(xVal / 10) * 10;
                 const idx = snapX / 10;
 
                 if (idx >= 0 && idx <= 10) {
-                    state[currentTab].curve[idx] = Math.max(0, Math.min(100, Math.round(yVal)));
-                    // Update dataset with new object structure
-                    chart.data.datasets[0].data = state[currentTab].curve.map((y, i) => ({ x: i * 10, y: y }));
-                    chart.update();
-                    triggerLiveUpdate();
+                    const clampedY = Math.max(0, Math.min(100, Math.round(yVal)));
+                    if (state[currentTab].curve[idx] !== clampedY) {
+                        state[currentTab].curve[idx] = clampedY;
+                        chart.data.datasets[0].data = state[currentTab].curve.map((y, i) => ({ x: i * 10, y: y }));
+                        chart.update('none');
+                        setDirtyState(true);
+                        triggerLiveUpdate();
+                    }
                 }
             };
+
+            const canvasEl = ctx.canvas;
+            canvasEl.addEventListener('pointerdown', (e) => {
+                isDraggingChart = true;
+                canvasEl.setPointerCapture(e.pointerId);
+                updateChartPointFromEvent(e);
+            });
+            canvasEl.addEventListener('pointermove', (e) => {
+                if (isDraggingChart) updateChartPointFromEvent(e);
+            });
+            const stopDrag = (e) => {
+                if (isDraggingChart) {
+                    isDraggingChart = false;
+                    if (canvasEl.hasPointerCapture(e.pointerId)) {
+                        canvasEl.releasePointerCapture(e.pointerId);
+                    }
+                }
+            };
+            canvasEl.addEventListener('pointerup', stopDrag);
+            canvasEl.addEventListener('pointercancel', stopDrag);
         }
 
         function setTab(tab) {
-            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-            // Find tab by lowercase match
-            Array.from(document.querySelectorAll('.tab')).forEach(t => {
-                if (t.innerText.toLowerCase() === tab || (tab === 'gas' && t.innerText.toLowerCase() === 'throttle'))
-                    t.classList.add('active');
+            const tabs = document.querySelectorAll('.tab');
+            tabs.forEach(t => {
+                const match = t.innerText.toLowerCase() === tab || (tab === 'gas' && t.innerText.toLowerCase() === 'throttle');
+                t.classList.toggle('active', match);
+                t.setAttribute('aria-selected', match ? 'true' : 'false');
+            });
+            ['gas', 'brake', 'clutch'].forEach(p => {
+                const btn = document.getElementById('rowBtn' + p.charAt(0).toUpperCase() + p.slice(1));
+                if (btn) btn.classList.toggle('is-editing', p === tab);
             });
             currentTab = tab;
+            document.getElementById('tuningTargetLabel').textContent = 'Editing ' + pedalLabels[tab];
             refreshTabUI();
         }
 
@@ -631,7 +1537,7 @@
             ['gas', 'brake', 'clutch'].forEach(p => {
                 document.getElementById(p + 'Min').value = state[p].min;
                 document.getElementById(p + 'Max').value = state[p].max;
-                document.getElementById(p + 'Inverted').checked = state[p].inverted;
+                document.getElementById(p + 'Inverted').checked = !!state[p].inverted;
             });
             refreshTabUI();
         }
@@ -644,19 +1550,13 @@
             document.getElementById('lblSmooth').innerText = s.smooth || 0;
             document.getElementById('inpCeil').value = s.ceil || 100;
             document.getElementById('lblCeil').innerText = s.ceil || 100;
+            document.getElementById('inpAutoZero').checked = !!s.autoZero;
 
-            let color = '#3b82f6';
-            if (currentTab === 'gas') color = '#22c55e';
-            if (currentTab === 'brake') color = '#ef4444';
-
-            // IMPORTANT: With linear scale, must map to x/y objects
-            chart.data.datasets[0].data = s.curve.map((y, i) => ({ x: i * 10, y: y }));
-            chart.data.datasets[0].borderColor = color;
-            chart.data.datasets[0].backgroundColor = color + '20';
-            chart.update();
+            if (chart) {
+                chart.data.datasets[0].data = s.curve.map((y, i) => ({ x: i * 10, y: y }));
+                chart.update('none');
+            }
         }
-
-
 
         function btnSample(pedal, type) {
             const val = rawValues[pedal];
@@ -667,6 +1567,7 @@
                 document.getElementById(pedal + 'Max').value = val;
                 state[pedal].max = val;
             }
+            setDirtyState(true);
             triggerLiveUpdate();
         }
 
@@ -677,28 +1578,47 @@
             else if (type === 'sigmoidal') c = [0, 2, 7, 18, 35, 50, 65, 82, 93, 98, 100];
             state[currentTab].curve = c;
             refreshTabUI();
+            setDirtyState(true);
+            triggerLiveUpdate();
         }
 
         function bindInputs() {
             ['gas', 'brake', 'clutch'].forEach(p => {
-                document.getElementById(p + 'Min').onchange = (e) => { state[p].min = parseInt(e.target.value); triggerLiveUpdate(); };
-                document.getElementById(p + 'Max').onchange = (e) => { state[p].max = parseInt(e.target.value); triggerLiveUpdate(); };
-                document.getElementById(p + 'Inverted').onchange = (e) => { state[p].inverted = e.target.checked; triggerLiveUpdate(); };
+                document.getElementById(p + 'Min').onchange = (e) => {
+                    state[p].min = parseInt(e.target.value, 10) || 0;
+                    setDirtyState(true);
+                    triggerLiveUpdate();
+                };
+                document.getElementById(p + 'Max').onchange = (e) => {
+                    state[p].max = parseInt(e.target.value, 10) || 0;
+                    setDirtyState(true);
+                    triggerLiveUpdate();
+                };
+                document.getElementById(p + 'Inverted').onchange = (e) => {
+                    state[p].inverted = e.target.checked;
+                    setDirtyState(true);
+                    triggerLiveUpdate();
+                };
             });
+
             const updateTabState = () => {
                 const s = state[currentTab];
-                s.dzStart = parseInt(document.getElementById('inpDzStart').value);
-                s.dzEnd = parseInt(document.getElementById('inpDzEnd').value);
-                s.smooth = parseInt(document.getElementById('inpSmooth').value);
-                s.ceil = parseInt(document.getElementById('inpCeil').value);
+                s.dzStart = parseInt(document.getElementById('inpDzStart').value, 10) || 0;
+                s.dzEnd = parseInt(document.getElementById('inpDzEnd').value, 10) || 0;
+                s.smooth = parseInt(document.getElementById('inpSmooth').value, 10) || 0;
+                s.ceil = parseInt(document.getElementById('inpCeil').value, 10) || 100;
+                s.autoZero = document.getElementById('inpAutoZero').checked;
                 document.getElementById('lblSmooth').innerText = s.smooth;
                 document.getElementById('lblCeil').innerText = s.ceil;
+                setDirtyState(true);
                 triggerLiveUpdate();
             };
+
             document.getElementById('inpDzStart').onchange = updateTabState;
             document.getElementById('inpDzEnd').onchange = updateTabState;
             document.getElementById('inpSmooth').oninput = updateTabState;
             document.getElementById('inpCeil').oninput = updateTabState;
+            document.getElementById('inpAutoZero').onchange = updateTabState;
         }
 
         const customCurves = [
@@ -708,32 +1628,44 @@
             [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
         ];
 
+        function toggleSlotSaveMode() {
+            slotSaveMode = !slotSaveMode;
+            const btn = document.getElementById('btnSlotMode');
+            btn.classList.toggle('is-active', slotSaveMode);
+            btn.textContent = slotSaveMode ? 'Pick a slot…' : 'Save to slot';
+        }
+
         function handleCustom(e, id) {
             const idx = id - 1;
-            if (e.shiftKey) {
-                // Save to slot
+            if (e.shiftKey || slotSaveMode) {
                 customCurves[idx] = [...state[currentTab].curve];
-                // Notify user
-                e.target.innerText = "Saved!";
-                setTimeout(() => e.target.innerText = "Custom " + id, 1000);
-
-                // We should push this to device immediately so it persists
-                saveConfig();
+                if (slotSaveMode) toggleSlotSaveMode();
+                const btn = e.currentTarget;
+                btn.textContent = 'Saved';
+                setTimeout(() => { btn.textContent = 'Slot ' + id; }, 1200);
+                setDirtyState(true);
+                saveConfig(true, true);
             } else {
-                // Load from slot
                 state[currentTab].curve = [...customCurves[idx]];
                 refreshTabUI();
+                setDirtyState(true);
+                triggerLiveUpdate();
             }
         }
 
-        // PC EXPORT
+        // PC EXPORT / IMPORT
         function downloadProfile() {
             const a = document.createElement('a');
-            a.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(state));
+            a.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(state, null, 2));
             a.download = 'g25_profile.json';
             a.click();
+            setFeedback('backupFeedback', 'Exported g25_profile.json.', 'ok');
         }
-        function uploadProfile() { document.getElementById('fileInput').click(); }
+
+        function uploadProfile() {
+            document.getElementById('fileInput').click();
+        }
+
         function handleFileSelect(e) {
             const f = e.target.files[0];
             if (!f) return;
@@ -741,63 +1673,19 @@
             r.onload = (ev) => {
                 try {
                     const loaded = JSON.parse(ev.target.result);
-                    if (loaded.gas) state.gas = loaded.gas;
-                    if (loaded.brake) state.brake = loaded.brake;
-                    if (loaded.clutch) state.clutch = loaded.clutch;
+                    if (loaded.gas) Object.assign(state.gas, { autoZero: false }, loaded.gas);
+                    if (loaded.brake) Object.assign(state.brake, { autoZero: false }, loaded.brake);
+                    if (loaded.clutch) Object.assign(state.clutch, { autoZero: false }, loaded.clutch);
                     refreshAllInputs();
-                } catch (e) { }
+                    setDirtyState(true);
+                    triggerLiveUpdate();
+                    setFeedback('backupFeedback', 'Imported ' + f.name + ' to RAM. Click Save to NVS to keep.', 'ok');
+                } catch (err) {
+                    setFeedback('backupFeedback', 'Invalid JSON file: ' + err.message, 'bad');
+                }
             };
             r.readAsText(f);
-        }
-
-        // OTA UPDATE
-        async function startOtaUpload() {
-            const fileInput = document.getElementById('otaFile');
-            const file = fileInput.files[0];
-            if (!file) return alert("Please select a .bin file");
-
-            const btn = document.getElementById('btnOtaUpload');
-            const progressWrapper = document.getElementById('otaProgressWrapper');
-            const progressBar = document.getElementById('otaProgressBar');
-            const statusText = document.getElementById('otaStatusText');
-
-            btn.disabled = true;
-            progressWrapper.style.display = 'block';
-            progressBar.style.width = '0%';
-            statusText.innerText = "Uploading " + file.name + "...";
-
-            const xhr = new XMLHttpRequest();
-            xhr.open("POST", "/update", true);
-
-            xhr.upload.onprogress = (e) => {
-                if (e.lengthComputable) {
-                    const pct = Math.round((e.loaded / e.total) * 100);
-                    progressBar.style.width = pct + '%';
-                    statusText.innerText = `Uploading: ${pct}%`;
-                }
-            };
-
-            xhr.onload = () => {
-                if (xhr.status === 200 && xhr.responseText.includes("OK")) {
-                    progressBar.style.background = "var(--success)";
-                    statusText.innerText = "Success! Rebooting... Reloading page in 6s";
-                    setTimeout(() => location.reload(), 6000);
-                } else {
-                    progressBar.style.background = "var(--danger)";
-                    statusText.innerText = "Update Failed: " + xhr.responseText;
-                    btn.disabled = false;
-                }
-            };
-
-            xhr.onerror = () => {
-                progressBar.style.background = "var(--danger)";
-                statusText.innerText = "Upload Error!";
-                btn.disabled = false;
-            };
-
-            const formData = new FormData();
-            formData.append("update", file, file.name);
-            xhr.send(formData);
+            e.target.value = '';
         }
 
         // DEVICE PROFILES
@@ -807,60 +1695,213 @@
                 const list = await res.json();
                 const el = document.getElementById('profileList');
                 el.innerHTML = '';
+                if (!Array.isArray(list) || list.length === 0) {
+                    el.innerHTML = '<div class="profile-empty">No saved profiles on device yet. Enter a name below to save your current tuning.</div>';
+                    return;
+                }
                 list.forEach(f => {
                     const d = document.createElement('div');
                     d.className = 'profile-item' + (selectedProfile === f ? ' selected' : '');
-                    d.innerText = f.replace(".json", "");
-                    d.onclick = () => {
+                    d.setAttribute('tabindex', '0');
+                    d.textContent = f.replace('.json', '');
+                    const selectItem = () => {
                         selectedProfile = f;
                         document.getElementById('profileName').value = f.replace('.json', '');
-                        listProfiles(); // refresh toggle
+                        disarmDelete();
+                        listProfiles();
+                    };
+                    d.onclick = selectItem;
+                    d.onkeydown = (ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault();
+                            selectItem();
+                        }
                     };
                     el.appendChild(d);
                 });
-            } catch (e) { document.getElementById('profileList').innerText = 'No profiles found.'; }
+            } catch (e) {
+                document.getElementById('profileList').innerHTML = '<div class="profile-empty">Could not read profiles from device.</div>';
+            }
+        }
+
+        function disarmDelete() {
+            deleteArmed = false;
+            clearTimeout(deleteArmTimer);
+            const btn = document.getElementById('btnDeleteProfile');
+            if (btn) btn.textContent = 'Delete';
         }
 
         async function devSaveProfile() {
-            const name = document.getElementById('profileName').value;
-            if (!name) return alert("Enter name");
+            const name = document.getElementById('profileName').value.trim();
+            if (!name) return setFeedback('profileFeedback', 'Enter a profile name first.', 'bad');
 
-            // First, sync current UI state to device so it knows what to save
             await saveConfig(true);
-
             try {
-                await fetch('/api/profiles/save?name=' + encodeURIComponent(name), { method: 'POST' });
+                const res = await fetch('/api/profiles/save?name=' + encodeURIComponent(name), { method: 'POST' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                selectedProfile = name.endsWith('.json') ? name : name + '.json';
                 listProfiles();
-                alert("Profile Saved & Active!");
-            } catch (e) { alert("Save failed"); }
+                setFeedback('profileFeedback', 'Saved profile "' + name + '" to flash.', 'ok');
+            } catch (e) {
+                setFeedback('profileFeedback', 'Could not save profile: ' + e.message, 'bad');
+            }
         }
+
         async function devLoadProfile() {
-            if (!selectedProfile) return alert("Select profile");
+            if (!selectedProfile) return setFeedback('profileFeedback', 'Select a profile from the list first.', 'bad');
             try {
-                await fetch('/api/profiles/load?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
-                await loadConfig(); // reload active config
-                alert("Loaded");
-            } catch (e) { alert("Load failed"); }
-        }
-        async function devDeleteProfile() {
-            if (!selectedProfile) return;
-            if (!confirm("Delete " + selectedProfile + "?")) return;
-            try {
-                await fetch('/api/profiles/delete?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
-                selectedProfile = null;
-                listProfiles();
-            } catch (e) { }
+                const res = await fetch('/api/profiles/load?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                await loadConfig();
+                setFeedback('profileFeedback', 'Loaded "' + selectedProfile.replace('.json', '') + '" and saved as active.', 'ok');
+            } catch (e) {
+                setFeedback('profileFeedback', 'Could not load profile: ' + e.message, 'bad');
+            }
         }
 
-        // NETWORK & SYNC
+        async function devDeleteProfile() {
+            if (!selectedProfile) return setFeedback('profileFeedback', 'Select a profile from the list first.', 'bad');
+            const btn = document.getElementById('btnDeleteProfile');
+            if (!deleteArmed) {
+                deleteArmed = true;
+                btn.textContent = 'Click again to delete';
+                clearTimeout(deleteArmTimer);
+                deleteArmTimer = setTimeout(disarmDelete, 4000);
+                return;
+            }
+            disarmDelete();
+            try {
+                const res = await fetch('/api/profiles/delete?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const removed = selectedProfile.replace('.json', '');
+                selectedProfile = null;
+                document.getElementById('profileName').value = '';
+                listProfiles();
+                setFeedback('profileFeedback', 'Deleted profile "' + removed + '".', 'ok');
+            } catch (e) {
+                setFeedback('profileFeedback', 'Could not delete profile: ' + e.message, 'bad');
+            }
+        }
+
+        // AUTO CALIBRATION
+        let autoCalRunning = false;
+        async function toggleAutoCal() {
+            const btn = document.getElementById('btnAutoCal');
+            const hint = document.getElementById('autoCalHint');
+            if (!autoCalRunning) {
+                try {
+                    const res = await fetch('/api/calibrate/start', { method: 'POST' });
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    autoCalRunning = true;
+                    btn.textContent = 'Stop & apply';
+                    btn.classList.add('is-active');
+                    hint.textContent = 'Work throttle, brake and clutch through full travel, then hit Stop.';
+                } catch (e) {
+                    hint.textContent = 'Could not arm calibration: ' + e.message;
+                }
+                return;
+            }
+            try {
+                const res = await fetch('/api/calibrate/stop', { method: 'POST' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const d = await res.json();
+                autoCalRunning = false;
+                btn.textContent = 'Auto-calibrate';
+                btn.classList.remove('is-active');
+
+                const applied = [];
+                ['gas', 'brake', 'clutch'].forEach(p => {
+                    const r = d.pedals && d.pedals[p];
+                    if (!r) return;
+                    if (r.applied) {
+                        state[p].min = r.min;
+                        state[p].max = r.max;
+                        applied.push(p);
+                    }
+                });
+                refreshAllInputs();
+
+                if (applied.length) {
+                    hint.textContent = 'Applied to ' + applied.join(', ') + ' and saved to NVS.';
+                    setDirtyState(false);
+                } else {
+                    hint.textContent = 'No pedal moved enough — press each one fully and try again.';
+                }
+            } catch (e) {
+                hint.textContent = 'Could not apply calibration: ' + e.message;
+            }
+        }
+
+        // OTA UPDATE
+        function onOtaFilePicked(e) {
+            const file = e.target.files[0];
+            document.getElementById('otaFileName').textContent = file ? file.name : 'No file selected';
+        }
+
+        async function startOtaUpload() {
+            const fileInput = document.getElementById('otaFile');
+            const file = fileInput.files[0];
+            if (!file) return setFeedback('otaStatusText', 'Choose a .bin firmware or LittleFS image first.', 'bad');
+
+            const btn = document.getElementById('btnOtaUpload');
+            const progressWrapper = document.getElementById('otaProgressWrapper');
+            const progressBar = document.getElementById('otaProgressBar');
+
+            btn.disabled = true;
+            progressWrapper.style.display = 'block';
+            progressBar.style.transform = 'scaleX(0)';
+            setFeedback('otaStatusText', 'Uploading ' + file.name + '…');
+
+            const passEl = document.getElementById('otaPass');
+            const pass = passEl ? passEl.value : '';
+            if (pass) { try { localStorage.setItem('g25OtaPass', pass); } catch (e) { } }
+
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', '/update', true);
+            xhr.setRequestHeader('Authorization', 'Basic ' + btoa('admin:' + pass));
+
+            xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable) {
+                    const ratio = e.loaded / e.total;
+                    progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+                    setFeedback('otaStatusText', `Uploading ${Math.round(ratio * 100)}%`);
+                }
+            };
+
+            xhr.onload = () => {
+                if (xhr.status === 401) {
+                    setFeedback('otaStatusText', 'Wrong update password — check it in the README.', 'bad');
+                    btn.disabled = false;
+                } else if (xhr.status === 200 && xhr.responseText.includes('OK')) {
+                    setFeedback('otaStatusText', 'Flashed successfully. Rebooting controller and reloading in 6s…', 'ok');
+                    setTimeout(() => location.reload(), 6000);
+                } else {
+                    setFeedback('otaStatusText', 'Update failed: ' + xhr.responseText, 'bad');
+                    btn.disabled = false;
+                }
+            };
+
+            xhr.onerror = () => {
+                setFeedback('otaStatusText', 'Network upload error. Verify Wi-Fi connection and retry.', 'bad');
+                btn.disabled = false;
+            };
+
+            const formData = new FormData();
+            formData.append('update', file, file.name);
+            xhr.send(formData);
+        }
+
+        // WEBSOCKET LIVE TELEMETRY
         let ws;
         function connectWS() {
             const proto = location.protocol === 'https:' ? 'wss' : 'ws';
             const url = `${proto}://${location.hostname}:81/`;
             ws = new WebSocket(url);
             ws.onopen = () => {
-                document.getElementById('wsStatus').classList.add('connected');
-                document.getElementById('wsStatus').querySelector('span').innerText = "Connected";
+                const el = document.getElementById('wsStatus');
+                el.classList.remove('disconnected');
+                el.classList.add('connected');
+                el.querySelector('span').textContent = 'Live 20 Hz';
             };
             ws.onmessage = (e) => {
                 try {
@@ -869,8 +1910,10 @@
                 } catch (err) { }
             };
             ws.onclose = () => {
-                document.getElementById('wsStatus').classList.remove('connected');
-                document.getElementById('wsStatus').querySelector('span').innerText = "Disconnected";
+                const el = document.getElementById('wsStatus');
+                el.classList.remove('connected');
+                el.classList.add('disconnected');
+                el.querySelector('span').textContent = 'Reconnecting…';
                 setTimeout(connectWS, 2000);
             };
         }
@@ -881,32 +1924,35 @@
             rawValues.clutch = d.clutch.r;
 
             const toPct = (val) => (val / 4095 * 100).toFixed(1) + '%';
+            const toScale = (val) => `scaleX(${Math.max(0, Math.min(1, val / 4095)).toFixed(4)})`;
 
             // Gas
-            document.getElementById('barGas').style.width = toPct(d.gas.o);
-            document.getElementById('barGasRaw').style.width = toPct(d.gas.r);
-            document.getElementById('valGas').innerText = toPct(d.gas.o);
-            document.getElementById('valGasRaw').innerText = toPct(d.gas.r);
+            document.getElementById('barGas').style.transform = toScale(d.gas.o);
+            document.getElementById('barGasRaw').style.transform = toScale(d.gas.r);
+            document.getElementById('valGas').textContent = toPct(d.gas.o);
+            document.getElementById('valGasRaw').textContent = toPct(d.gas.r);
+            document.getElementById('adcGasRaw').textContent = d.gas.r;
 
             // Brake
-            document.getElementById('barBrake').style.width = toPct(d.brake.o);
-            document.getElementById('barBrakeRaw').style.width = toPct(d.brake.r);
-            document.getElementById('valBrake').innerText = toPct(d.brake.o);
-            document.getElementById('valBrakeRaw').innerText = toPct(d.brake.r);
+            document.getElementById('barBrake').style.transform = toScale(d.brake.o);
+            document.getElementById('barBrakeRaw').style.transform = toScale(d.brake.r);
+            document.getElementById('valBrake').textContent = toPct(d.brake.o);
+            document.getElementById('valBrakeRaw').textContent = toPct(d.brake.r);
+            document.getElementById('adcBrakeRaw').textContent = d.brake.r;
 
             // Clutch
-            document.getElementById('barClutch').style.width = toPct(d.clutch.o);
-            document.getElementById('barClutchRaw').style.width = toPct(d.clutch.r);
-            document.getElementById('valClutch').innerText = toPct(d.clutch.o);
-            document.getElementById('valClutchRaw').innerText = toPct(d.clutch.r);
+            document.getElementById('barClutch').style.transform = toScale(d.clutch.o);
+            document.getElementById('barClutchRaw').style.transform = toScale(d.clutch.r);
+            document.getElementById('valClutch').textContent = toPct(d.clutch.o);
+            document.getElementById('valClutchRaw').textContent = toPct(d.clutch.r);
+            document.getElementById('adcClutchRaw').textContent = d.clutch.r;
 
             if (chart) {
                 const s = state[currentTab];
-                let raw = rawValues[currentTab];
-                let min = s.min;
-                let max = s.max;
+                const raw = rawValues[currentTab];
+                const min = s.min;
+                const max = s.max;
 
-                // Adjust for deadzones relative to min/max direction
                 let effMin, effMax;
                 if (min < max) {
                     effMin = min + s.dzStart;
@@ -916,50 +1962,39 @@
                     effMax = max + s.dzEnd;
                 }
 
-                // Calculate percentage
-                // If min < max: (raw - min) / (max - min)
-                // If min > max: (raw - min) / (max - min) --> both negative, cancels out to positive ratio
-
                 let range = effMax - effMin;
-                if (range === 0) range = 1; // avoid div/0
+                if (range === 0) range = 1;
 
                 let pct = (raw - effMin) / range * 100;
-
-                // Clamp
                 pct = Math.max(0, Math.min(100, pct));
-
-                // Apply inversion to X axis visualization
                 if (s.inverted) pct = 100 - pct;
 
-                // Interpolate Y from the UI curve to make the dot "follow" the line
-                // The curve has 11 points (0..100 step 10)
                 let idx = Math.floor(pct / 10);
                 if (idx < 0) idx = 0;
                 if (idx > 9) idx = 9;
 
-                let Remainder = (pct - (idx * 10)) / 10; // 0.0 to 1.0 fraction
-                let p1 = s.curve[idx];
-                let p2 = s.curve[idx + 1];
-                let outPct = p1 + (p2 - p1) * Remainder;
+                const remainder = (pct - (idx * 10)) / 10;
+                const p1 = s.curve[idx];
+                const p2 = s.curve[idx + 1];
+                let outPct = p1 + (p2 - p1) * remainder;
+                if (outPct > (s.ceil || 100)) outPct = s.ceil || 100;
 
                 chart.data.datasets[1].data = [{ x: pct, y: outPct }];
                 chart.update('none');
+                document.getElementById('chartCoords').textContent = `Live: ${pct.toFixed(1)}% in / ${outPct.toFixed(1)}% out`;
             }
         }
 
         async function loadConfig() {
             try {
                 const res = await fetch('/api/config');
-                if (!res.ok) throw new Error(`Fetch failed: ${res.status} ${res.statusText}`);
+                if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
                 const data = await res.json();
 
-                // Merge data carefully instead of replacing
-                // This ensures we don't lose structure if server sends partial data
-                if (data.gas) Object.assign(state.gas, data.gas);
-                if (data.brake) Object.assign(state.brake, data.brake);
-                if (data.clutch) Object.assign(state.clutch, data.clutch);
+                if (data.gas) Object.assign(state.gas, { autoZero: false }, data.gas);
+                if (data.brake) Object.assign(state.brake, { autoZero: false }, data.brake);
+                if (data.clutch) Object.assign(state.clutch, { autoZero: false }, data.clutch);
 
-                // Load custom curves saved on device
                 if (data.customs && Array.isArray(data.customs) && data.customs.length === 4) {
                     for (let i = 0; i < 4; i++) {
                         if (Array.isArray(data.customs[i]) && data.customs[i].length === 11) {
@@ -968,67 +2003,85 @@
                     }
                 }
 
-                const fsSpan = document.querySelector('#fsStatus span');
-                // if (data.fs_mounted) {
-                //     const used = (data.fs_used / 1024).toFixed(1);
-                //     const total = (data.fs_total / 1024).toFixed(1);
-                //     fsSpan.innerText = `FS: Mounted (${used}/${total} KB) | Up: ${Math.floor(data.uptime / 1000)}s`;
-                //     fsSpan.style.color = "var(--success)";
-                // } else {
-                //     fsSpan.innerText = "FS: FAILED MOUNT";
-                //     fsSpan.style.color = "var(--danger)";
-                // }
+                if (data.ip) document.getElementById('diagIp').textContent = data.ip;
+                if (data.fs_mounted) {
+                    const used = (data.fs_used / 1024).toFixed(0);
+                    const total = (data.fs_total / 1024).toFixed(0);
+                    document.getElementById('diagFs').textContent = `${used} / ${total} KB`;
+                }
+                if (typeof data.uptime === 'number') {
+                    const secs = Math.floor(data.uptime / 1000);
+                    const mins = Math.floor(secs / 60);
+                    const hrs = Math.floor(mins / 60);
+                    document.getElementById('diagUptime').textContent = hrs > 0 ? `${hrs}h ${mins % 60}m` : `${mins}m ${secs % 60}s`;
+                }
 
                 refreshAllInputs();
+                setDirtyState(false);
             } catch (e) {
-                console.error("Load Config Error:", e);
-                const fsSpan = document.querySelector('#fsStatus span');
-                if (fsSpan) {
-                    fsSpan.innerText = e.message;
-                    fsSpan.style.color = "var(--danger)";
-                }
+                console.error('Load Config Error:', e);
             }
         }
 
-        // Live update debounce
         let liveUpdateTimer;
         function triggerLiveUpdate() {
             clearTimeout(liveUpdateTimer);
             liveUpdateTimer = setTimeout(() => {
-                saveConfig(true); // silent=true now means "RAM update only" conceptually, but we need to pass param
+                saveConfig(true);
             }, 300);
         }
 
-        async function saveConfig(silent = true) {
+        async function saveConfig(silent = true, persist = false) {
+            const saveBtn = document.getElementById('btnSaveFlash');
+            if (!silent && saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.textContent = 'Saving…';
+            }
             try {
                 const payload = {
                     ...state,
                     customs: customCurves
                 };
 
-                // If silent (live update), use persistent=false to avoid flash wear
-                const url = silent ? '/api/config?persistent=false' : '/api/config';
+                const url = (silent && !persist) ? '/api/config?persistent=false' : '/api/config';
 
                 const res = await fetch(url, {
                     method: 'POST',
                     body: JSON.stringify(payload),
-                    headers: { "Content-Type": "text/plain" }
+                    headers: { 'Content-Type': 'text/plain' }
                 });
-                if (!res.ok) throw new Error("Server returned " + res.status);
+                if (!res.ok) throw new Error('Server returned ' + res.status);
+                await res.text();
 
-                const txt = await res.text(); // Consume body
-
-                if (!silent) alert("Settings Saved to Flash!");
+                if (!silent) {
+                    setDirtyState(false);
+                    if (saveBtn) {
+                        saveBtn.textContent = 'Saved';
+                        setTimeout(() => {
+                            saveBtn.textContent = 'Save to NVS';
+                            saveBtn.disabled = false;
+                        }, 1200);
+                    }
+                }
             } catch (e) {
                 console.error(e);
-                if (!silent) alert("Error saving: " + e.message);
+                if (!silent && saveBtn) {
+                    saveBtn.textContent = 'Save failed';
+                    saveBtn.disabled = false;
+                    setTimeout(() => { saveBtn.textContent = 'Save to NVS'; }, 2500);
+                }
             }
         }
+
+        try {
+            const savedPass = localStorage.getItem('g25OtaPass');
+            if (savedPass) document.getElementById('otaPass').value = savedPass;
+        } catch (e) { }
 
         initChart();
         loadConfig().then(() => {
             refreshAllInputs();
-            bindInputs(); // Must call this to attach state-updating logic!
+            bindInputs();
         });
 
         if (location.hostname) {

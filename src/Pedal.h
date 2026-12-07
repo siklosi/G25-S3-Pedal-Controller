@@ -15,6 +15,7 @@ struct PedalConfig {
     
     int smoothing = 10; // 0 (raw) to 99 (heavy slow), default light smoothing
     int outputCeiling = 100; // 0-100% max output cap
+    bool autoZero = false;   // Automatic rest position drift compensation
 };
 
 class Pedal {
@@ -40,6 +41,12 @@ private:
     // Filtering
     float _filteredInput = 0;
     bool _filterInit = false;
+
+    // Auto-Zero baseline drift tracking
+    float _effectiveMin = 0.0f;
+    bool _effectiveMinInit = false;
+    unsigned long _lastZeroTrack = 0;
+    int _lastRawSample = 0;
     
     // Processing
     int applyCurve(int inputPercentage);
