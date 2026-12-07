@@ -1017,8 +1017,8 @@
                 <span class="status-chip disconnected" id="wsStatus" role="status" aria-live="polite">
                     <span>Disconnected</span>
                 </span>
-                <span class="status-chip is-saved" id="dirtyStatus" role="status">Saved to NVS</span>
-                <button type="button" class="btn" id="btnSaveFlash" onclick="saveConfig(false)">Save to NVS</button>
+                <span class="status-chip is-saved" id="dirtyStatus" role="status">Saved to flash</span>
+                <button type="button" class="btn" id="btnSaveFlash" onclick="saveConfig(false)">Save to Flash</button>
             </div>
         </header>
 
@@ -1035,7 +1035,7 @@
                 </div>
                 <div class="guide-step">
                     <span class="guide-step-title">3. Save permanently</span>
-                    <span class="guide-step-desc">Live edits stay in RAM until you click Save to NVS in the top bar.</span>
+                    <span class="guide-step-desc">Live edits are temporary until you click Save to Flash in the top bar.</span>
                 </div>
             </div>
             <button type="button" class="btn btn-outline btn-sm" onclick="dismissGuide()">Hide guide</button>
@@ -1291,7 +1291,7 @@
             <div class="panel">
                 <div class="panel-head">
                     <h2>Device Profiles</h2>
-                    <span class="panel-note">Stored in NVS memory</span>
+                    <span class="panel-note">Stored in flash memory</span>
                 </div>
 
                 <div id="profileList" class="profile-list">
@@ -1332,7 +1332,7 @@
                 </div>
 
                 <p class="panel-note" style="margin-bottom:var(--space-md);">
-                    Select a compiled <code>firmware.bin</code> or <code>littlefs.bin</code>. Active calibration and saved profiles live in NVS and are preserved across both updates.
+                    Select a compiled <code>firmware.bin</code> or <code>littlefs.bin</code>. Active calibration and saved profiles live in flash memory and are preserved across both updates.
                 </p>
 
                 <div class="file-picker-row">
@@ -1426,11 +1426,11 @@
         function setDirtyState(dirty) {
             const chip = document.getElementById('dirtyStatus');
             if (dirty) {
-                chip.textContent = 'Unsaved in RAM';
+                chip.textContent = 'Unsaved changes';
                 chip.classList.remove('is-saved');
                 chip.classList.add('is-dirty');
             } else {
-                chip.textContent = 'Saved to NVS';
+                chip.textContent = 'Saved to flash';
                 chip.classList.remove('is-dirty');
                 chip.classList.add('is-saved');
             }
@@ -1759,7 +1759,7 @@
                     refreshAllInputs();
                     setDirtyState(true);
                     triggerLiveUpdate();
-                    setFeedback('backupFeedback', 'Imported ' + f.name + ' to RAM. Click Save to NVS to keep.', 'ok');
+                    setFeedback('backupFeedback', 'Imported ' + f.name + '. Click Save to Flash to keep it.', 'ok');
                 } catch (err) {
                     setFeedback('backupFeedback', 'Invalid JSON file: ' + err.message, 'bad');
                 }
@@ -1904,7 +1904,7 @@
                 refreshAllInputs();
 
                 if (applied.length) {
-                    hint.textContent = 'Applied to ' + applied.join(', ') + ' and saved to NVS.';
+                    hint.textContent = 'Applied to ' + applied.join(', ') + ' and saved to flash.';
                     setDirtyState(false);
                 } else {
                     hint.textContent = 'No pedal moved enough — press each one fully and try again.';
@@ -2186,7 +2186,7 @@
                     if (saveBtn) {
                         saveBtn.textContent = 'Saved';
                         setTimeout(() => {
-                            saveBtn.textContent = 'Save to NVS';
+                            saveBtn.textContent = 'Save to Flash';
                             saveBtn.disabled = false;
                         }, 1200);
                     }
@@ -2196,7 +2196,7 @@
                 if (!silent && saveBtn) {
                     saveBtn.textContent = 'Save failed';
                     saveBtn.disabled = false;
-                    setTimeout(() => { saveBtn.textContent = 'Save to NVS'; }, 2500);
+                    setTimeout(() => { saveBtn.textContent = 'Save to Flash'; }, 2500);
                 }
             }
         }

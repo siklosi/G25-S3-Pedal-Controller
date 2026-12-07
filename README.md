@@ -174,7 +174,7 @@ Rest position is inferred from where each pedal was sitting when you pressed Sta
 2. Click **Set 0%** for that pedal (captures the current resting reading)
 3. **Press the pedal fully**
 4. Click **Set 100%**
-5. **IMPORTANT:** Click **Save to NVS** in the top bar to make it permanent. Live edits stay in RAM only.
+5. **IMPORTANT:** Click **Save to Flash** in the top bar to make it permanent. Live edits stay in RAM only.
 
 ### Advanced Options
 - **Inverted** - Reverse pedal direction if the sensor is mounted backwards
@@ -320,7 +320,7 @@ The active config is roughly 600 bytes, so the NVS partition comfortably holds i
 - **Drift** - Enable **Auto-Zero drift compensation**
 
 ### Configuration Not Saving
-- **Save button** - Live edits are RAM-only; click **Save to NVS** in the top bar
+- **Save button** - Live edits are RAM-only; click **Save to Flash** in the top bar
 - **Serial output** - Look for `Config saved to NVS.`
 - **NVS namespace** - `/api/debug` reports `nvs_config_bytes` so you can confirm something is stored
 
