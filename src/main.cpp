@@ -371,34 +371,41 @@ void handleCalibrateStop() {
 
     PedalConfig c = pedals[i]->getConfig();
 
-    // The travel minimum is the lowest noise spike, but the pedal actually
-    // rests a little above it - which is exactly why a freshly calibrated
-    // pedal sits at 0.5% instead of 0. So put the 0% point on the TOP of the
-    // resting band (and on the bottom of it when the sensor is reversed):
-    // everything below it clamps to 0 and the loss of range is just the width
-    // of the noise, a handful of counts.
+    // The travel minimum is the lowest noise spike, the travel maximum is the
+    // highest one - but a pedal actually rests a little above the former and
+    // stops a little below the latter. Taking the spikes as-is is why a
+    // freshly calibrated pedal reads 0.5% at rest and only 99.8% at the stop.
+    // So pull both ends in: 0% goes on the TOP of the resting band and 100%
+    // on the BOTTOM of the pressed one, each by the measured noise width.
     const int REST_BAND_MAX = 400; // wider than this = pedal was held, not resting
-    // Headroom sized from the noise actually measured, so a peak that shows up
-    // after the warm-up window still lands on 0 instead of 0.1%.
     int spread = calRestHi[i] - calRestLo[i];
     if (spread < 4)
       spread = 4;
     if (spread > 40)
       spread = 40;
+    // The pressed end gets a slightly wider floor: a missed count there costs
+    // the whole 100%, which is what the throttle and clutch actually need.
+    int topMargin = spread < 8 ? 8 : spread;
+
     if (restIsMin) {
       int rest = calRestHi[i] + spread;
       if (rest - mn <= REST_BAND_MAX && rest < mx)
         c.min = rest;
       else
         c.min = mn;
-      c.max = mx;
+
+      int full = mx - topMargin;
+      // keep at least a usable span if the pedal barely travelled
+      c.max = (full > c.min + 100) ? full : mx;
     } else {
       int rest = calRestLo[i] - spread;
       if (mx - rest <= REST_BAND_MAX && rest > mn)
         c.max = rest;
       else
         c.max = mx;
-      c.min = mn;
+
+      int full = mn + topMargin;
+      c.min = (full < c.max - 100) ? full : mn;
     }
 
     pedals[i]->setConfig(c);
