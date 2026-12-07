@@ -10,6 +10,7 @@
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 #include <WiFiManager.h>
+#include <esp_timer.h>
 
 // --- DEFINITIONS ---
 #define PIN_GAS 4
@@ -24,13 +25,33 @@ Joystick_ Joystick(JOYSTICK_DEFAULT_REPORT_ID, JOYSTICK_TYPE_JOYSTICK, 0, 0,
                    false, false,         // Rudder, Throttle
                    false, false, false); // Accelerator, Brake, Steering
 
-String sysLog = "";
-void logMsg(String s) {
-  sysLog += String(millis()) + ": " + s + "\n";
-  // Keep log size reasonable
-  if (sysLog.length() > 2048)
-    sysLog = sysLog.substring(sysLog.length() - 2048);
-  Serial0.println(s);
+// Fixed-size log ring. A growing String here reallocated ~2 KB on every
+// message and fragmented the heap on a device that runs for weeks.
+char sysLogBuf[2048];
+size_t sysLogLen = 0;
+
+void logMsg(const String &s) {
+  char line[160];
+  int n = snprintf(line, sizeof(line), "%lu: %s\n", (unsigned long)millis(),
+                   s.c_str());
+  if (n <= 0)
+    return;
+  size_t len = (size_t)n;
+  if (len >= sizeof(line))
+    len = sizeof(line) - 1;
+
+  if (sysLogLen + len > sizeof(sysLogBuf) - 1) {
+    size_t drop = (sysLogLen + len) - (sizeof(sysLogBuf) - 1);
+    if (drop > sysLogLen)
+      drop = sysLogLen;
+    memmove(sysLogBuf, sysLogBuf + drop, sysLogLen - drop);
+    sysLogLen -= drop;
+  }
+  memcpy(sysLogBuf + sysLogLen, line, len);
+  sysLogLen += len;
+  sysLogBuf[sysLogLen] = '\0';
+
+  Serial0.print(line);
 }
 
 WebServer server(80);
@@ -81,6 +102,36 @@ const int CAL_MIN_SPAN = 1200;
 // endpoint (the rest of the UI stays open on the local network).
 const char *OTA_USER = "admin";
 const char *OTA_PASS = "g25ota";
+
+// Served when LittleFS has no index.html (erased or freshly formatted
+// partition). Without it the Web UI is simply gone and the only way back is a
+// USB cable, even though /update could still fix it over Wi-Fi.
+static const char FALLBACK_HTML[] PROGMEM = R"HTML(<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G25 S3 Pedals</title>
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:36rem;margin:3rem auto;padding:0 1rem;line-height:1.5}
+code{background:#222;padding:.1rem .3rem;border-radius:3px}input{margin-top:1rem}
+button{background:#4da3ff;color:#111;border:0;padding:.6rem 1.2rem;border-radius:6px;font-weight:600;cursor:pointer;margin-top:1rem}
+</style></head><body>
+<h1>Web interface missing</h1>
+<p>The controller is running, but <code>index.html</code> is not on flash.
+Upload a fresh <code>littlefs.bin</code> to restore it.</p>
+<form method="POST" action="/update" enctype="multipart/form-data">
+<input type="file" name="update" accept=".bin" required><br>
+<button type="submit">Upload &amp; Flash</button></form>
+<p>Calibration and profiles are stored separately and are not affected.</p>
+<p>Sign in as <code>admin</code> with the password set in the firmware.</p>
+</body></html>)HTML";
+
+// Anything that writes flash or changes the pedals for good asks for it.
+// Live tuning (persistent=false) stays open so the sliders work immediately.
+bool requireAuth() {
+  if (server.authenticate(OTA_USER, OTA_PASS))
+    return true;
+  server.requestAuthentication();
+  logMsg("Request rejected: bad or missing password");
+  return false;
+}
 
 // WiFi Config
 // Managed by WiFiManager
@@ -164,7 +215,6 @@ bool saveConfig() {
   }
   size_t written = prefs.putString(NVS_KEY_ACTIVE, out);
   prefs.end();
-  wm.process(); // Keep WiFi alive
 
   if (written == 0) {
     logMsg("FAILED to write config to NVS");
@@ -274,6 +324,12 @@ void TaskSensor(void *pvParameters) {
     Joystick.sendState(); // Single atomic USB HID report per cycle
 
     // Auto-calibration: track how far each pedal travels while armed
+    if (calActive && (millis() - calStartMs) > 120000UL) {
+      // Page closed without pressing Stop: go back to normal instead of
+      // tracking whatever happens for the next hours.
+      calActive = false;
+      logMsg("Auto-calibration expired after 2 minutes");
+    }
     if (calActive) {
       int raws[3] = {pedalGas.getRaw(), pedalBrake.getRaw(),
                      pedalClutch.getRaw()};
@@ -312,6 +368,8 @@ void TaskSensor(void *pvParameters) {
 // --- AUTO CALIBRATION HANDLERS ---
 // POST /api/calibrate/start  -> arm the tracker
 void handleCalibrateStart() {
+  if (!requireAuth())
+    return;
   if (configMutex != NULL)
     xSemaphoreTake(configMutex, portMAX_DELAY);
   calRest[0] = pedalGas.getRaw();
@@ -334,6 +392,8 @@ void handleCalibrateStart() {
 
 // POST /api/calibrate/stop -> write what was seen into min/max and persist
 void handleCalibrateStop() {
+  if (!requireAuth())
+    return;
   calActive = false;
 
   Pedal *pedals[3] = {&pedalGas, &pedalBrake, &pedalClutch};
@@ -436,51 +496,41 @@ void handleSocket(uint8_t num, WStype_t type, uint8_t *payload, size_t length) {
 }
 
 void handleConfigPost() {
-  if (server.hasArg("plain")) {
-    DynamicJsonDocument doc(4096);
-    DeserializationError err = deserializeJson(doc, server.arg("plain"));
-    if (err) {
-      logMsg("POST JSON Error: " + String(err.c_str()));
-      return server.send(400, "text/plain", "JSON Deserialization Failed");
-    }
-
-    // Capture debug info before applying
-    int debugGasMin = -1;
-    if (doc.containsKey("gas") && doc["gas"].containsKey("min")) {
-      debugGasMin = doc["gas"]["min"];
-    }
-
-    if (configMutex != NULL)
-      xSemaphoreTake(configMutex, portMAX_DELAY);
-    applyConfigDoc(doc);
-    if (configMutex != NULL)
-      xSemaphoreGive(configMutex);
-
-    bool persistent = true;
-    if (server.hasArg("persistent") && server.arg("persistent") == "false") {
-      persistent = false;
-    }
-
-    bool saved = true;
-    if (persistent) {
-      saved = saveConfig();
-    }
-
-    // Construct response
-    String resp = "{\"status\":\"";
-    resp += (saved ? "ok" : "save_failed");
-    resp += "\", \"debug_gas_min\":";
-    resp += String(debugGasMin);
-    resp += "}";
-
-    server.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    if (saved)
-      server.send(200, "application/json", resp);
-    else
-      server.send(500, "application/json", resp);
-  } else {
+  if (!server.hasArg("plain")) {
     server.send(400, "text/plain", "No Body");
+    return;
   }
+
+  bool persistent = true;
+  if (server.hasArg("persistent") && server.arg("persistent") == "false") {
+    persistent = false;
+  }
+
+  // Only a change that is meant to survive a reboot needs the password.
+  if (persistent && !requireAuth())
+    return;
+
+  DynamicJsonDocument doc(4096);
+  DeserializationError err = deserializeJson(doc, server.arg("plain"));
+  if (err) {
+    logMsg("POST JSON Error: " + String(err.c_str()));
+    return server.send(400, "text/plain", "JSON Deserialization Failed");
+  }
+
+  if (configMutex != NULL)
+    xSemaphoreTake(configMutex, portMAX_DELAY);
+  applyConfigDoc(doc);
+  if (configMutex != NULL)
+    xSemaphoreGive(configMutex);
+
+  bool saved = persistent ? saveConfig() : true;
+
+  String resp = "{\"status\":\"";
+  resp += (saved ? "ok" : "save_failed");
+  resp += "\"}";
+
+  server.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  server.send(saved ? 200 : 500, "application/json", resp);
 }
 
 void handleConfigGet() {
@@ -492,10 +542,9 @@ void handleConfigGet() {
     xSemaphoreGive(configMutex);
   // Add current IP for UI display
   doc["ip"] = WiFi.localIP().toString();
-  doc["uptime"] = millis();
+  // 64-bit microseconds, so this does not wrap after 49 days like millis()
+  doc["uptime"] = (uint64_t)(esp_timer_get_time() / 1000);
 
-  // Add FS & NVS Status
-  doc["storage"] = "nvs";
   if (fsMounted) {
     doc["fs_total"] = LittleFS.totalBytes();
     doc["fs_used"] = LittleFS.usedBytes();
@@ -512,7 +561,7 @@ void handleConfigGet() {
 
 void handleDebug() {
   DynamicJsonDocument doc(4096);
-  doc["log"] = sysLog;
+  doc["log"] = sysLogBuf;
 
   Preferences prefs;
   if (prefs.begin(NVS_NS_CFG, true)) {
@@ -561,6 +610,12 @@ String sanitizeProfileName(String name) {
     name = name.substring(lastSlash + 1);
   name.replace("\\", "");
   name.replace("..", "");
+  name.trim();
+  // The manifest is a JSON array in a fixed buffer; an unbounded name is what
+  // makes it overflow and silently drop the other profiles.
+  const int MAX_NAME = 32;
+  if (name.length() > MAX_NAME)
+    name = name.substring(0, MAX_NAME);
   name.trim();
   if (name.length() == 0)
     name = "Profile";
@@ -612,7 +667,7 @@ void migrateProfilesFromLittleFS() {
   if (hasManifest)
     return;
 
-  DynamicJsonDocument manifestDoc(2048);
+  DynamicJsonDocument manifestDoc(4096);
   JsonArray arr = manifestDoc.to<JsonArray>();
 
   if (fsMounted && LittleFS.exists("/profiles")) {
@@ -654,7 +709,7 @@ void migrateProfilesFromLittleFS() {
 // --- PROFILES API (NVS-backed) ---
 // GET /api/profiles/list
 void handleProfilesList() {
-  DynamicJsonDocument manifestDoc(2048);
+  DynamicJsonDocument manifestDoc(4096);
   loadProfileManifest(manifestDoc);
   JsonArrayConst manifest = manifestDoc.as<JsonArrayConst>();
 
@@ -671,6 +726,8 @@ void handleProfilesList() {
 
 // POST /api/profiles/save?name=F1
 void handleProfileSave() {
+  if (!requireAuth())
+    return;
   if (!server.hasArg("name"))
     return server.send(400);
   String name = sanitizeProfileName(server.arg("name"));
@@ -688,7 +745,7 @@ void handleProfileSave() {
     return;
   }
 
-  DynamicJsonDocument manifestDoc(2048);
+  DynamicJsonDocument manifestDoc(4096);
   loadProfileManifest(manifestDoc);
   JsonArray manifest = manifestDoc.as<JsonArray>();
 
@@ -730,9 +787,25 @@ void handleProfileSave() {
 
   if (isNew) {
     JsonObject entry = manifest.createNestedObject();
+    if (entry.isNull()) {
+      // The manifest buffer is full: the data would be written but never
+      // listed, so drop the key again instead of leaving an orphan behind.
+      Preferences p;
+      if (p.begin(NVS_NS_PROF, false)) {
+        p.remove(key.c_str());
+        p.end();
+      }
+      logMsg("Profile save refused: manifest full");
+      server.send(507, "application/json", "{\"status\":\"manifest_full\"}");
+      return;
+    }
     entry["k"] = key;
     entry["n"] = name;
-    saveProfileManifest(manifestDoc);
+    if (!saveProfileManifest(manifestDoc)) {
+      logMsg("Profile manifest write FAILED");
+      server.send(500, "application/json", "{\"status\":\"error\"}");
+      return;
+    }
   }
 
   server.send(200, "application/json", "{\"status\":\"saved\"}");
@@ -740,11 +813,13 @@ void handleProfileSave() {
 
 // POST /api/profiles/load?name=F1.json
 void handleProfileLoad() {
+  if (!requireAuth())
+    return;
   if (!server.hasArg("name"))
     return server.send(400);
   String name = sanitizeProfileName(server.arg("name"));
 
-  DynamicJsonDocument manifestDoc(2048);
+  DynamicJsonDocument manifestDoc(4096);
   loadProfileManifest(manifestDoc);
   String key = findProfileKey(manifestDoc.as<JsonArrayConst>(), name);
   if (key.length() == 0)
@@ -767,7 +842,12 @@ void handleProfileLoad() {
     applyConfigDoc(doc);
     if (configMutex != NULL)
       xSemaphoreGive(configMutex);
-    saveConfig(); // Persist as active config in NVS
+    // Do not claim success unless the profile really became the active config.
+    if (!saveConfig()) {
+      logMsg("Profile loaded but NVS write FAILED");
+      server.send(500, "application/json", "{\"status\":\"save_failed\"}");
+      return;
+    }
     server.send(200, "application/json", "{\"status\":\"loaded\"}");
     return;
   }
@@ -776,11 +856,13 @@ void handleProfileLoad() {
 
 // POST /api/profiles/delete?name=F1.json
 void handleProfileDelete() {
+  if (!requireAuth())
+    return;
   if (!server.hasArg("name"))
     return server.send(400);
   String name = sanitizeProfileName(server.arg("name"));
 
-  DynamicJsonDocument manifestDoc(2048);
+  DynamicJsonDocument manifestDoc(4096);
   loadProfileManifest(manifestDoc);
   JsonArray manifest = manifestDoc.as<JsonArray>();
 
@@ -802,7 +884,10 @@ void handleProfileDelete() {
     prefs.end();
   }
   manifest.remove(removeIdx);
-  saveProfileManifest(manifestDoc);
+  if (!saveProfileManifest(manifestDoc)) {
+    logMsg("Profile deleted but manifest write FAILED");
+    return server.send(500, "application/json", "{\"status\":\"error\"}");
+  }
   server.send(200);
 }
 
@@ -868,7 +953,7 @@ void setup() {
   server.on("/", HTTP_GET, []() {
     File file = LittleFS.open("/index.html", "r");
     if (!file) {
-      server.send(404, "text/plain", "File Not Found");
+      server.send_P(200, "text/html", FALLBACK_HTML);
       return;
     }
     server.streamFile(file, "text/html");

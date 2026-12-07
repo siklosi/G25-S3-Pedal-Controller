@@ -1080,14 +1080,14 @@
                                 <label for="gasMin">Rest (0%)</label>
                                 <div class="cal-input-group">
                                     <input type="number" id="gasMin" min="0" max="4095">
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('gas','min')" title="Capture current resting reading as 0%">Set 0%</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample(this,'gas','min')" title="Capture current resting reading as 0%">Set 0%</button>
                                 </div>
                             </div>
                             <div class="cal-pair">
                                 <label for="gasMax">Full press (100%)</label>
                                 <div class="cal-input-group">
                                     <input type="number" id="gasMax" min="0" max="4095">
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('gas','max')" title="Capture current pressed reading as 100%">Set 100%</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample(this,'gas','max')" title="Capture current pressed reading as 100%">Set 100%</button>
                                 </div>
                             </div>
                         </div>
@@ -1122,14 +1122,14 @@
                                 <label for="brakeMin">Rest (0%)</label>
                                 <div class="cal-input-group">
                                     <input type="number" id="brakeMin" min="0" max="4095">
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('brake','min')" title="Capture current resting reading as 0%">Set 0%</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample(this,'brake','min')" title="Capture current resting reading as 0%">Set 0%</button>
                                 </div>
                             </div>
                             <div class="cal-pair">
                                 <label for="brakeMax">Full press (100%)</label>
                                 <div class="cal-input-group">
                                     <input type="number" id="brakeMax" min="0" max="4095">
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('brake','max')" title="Capture current pressed reading as 100%">Set 100%</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample(this,'brake','max')" title="Capture current pressed reading as 100%">Set 100%</button>
                                 </div>
                             </div>
                         </div>
@@ -1164,14 +1164,14 @@
                                 <label for="clutchMin">Rest (0%)</label>
                                 <div class="cal-input-group">
                                     <input type="number" id="clutchMin" min="0" max="4095">
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('clutch','min')" title="Capture current resting reading as 0%">Set 0%</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample(this,'clutch','min')" title="Capture current resting reading as 0%">Set 0%</button>
                                 </div>
                             </div>
                             <div class="cal-pair">
                                 <label for="clutchMax">Full press (100%)</label>
                                 <div class="cal-input-group">
                                     <input type="number" id="clutchMax" min="0" max="4095">
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample('clutch','max')" title="Capture current pressed reading as 100%">Set 100%</button>
+                                    <button type="button" class="btn btn-outline btn-sm" onclick="btnSample(this,'clutch','max')" title="Capture current pressed reading as 100%">Set 100%</button>
                                 </div>
                             </div>
                         </div>
@@ -1300,7 +1300,7 @@
 
                 <div class="inline-row">
                     <label for="profileName" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Profile name</label>
-                    <input type="text" id="profileName" placeholder="e.g. GT3 Dry">
+                    <input type="text" id="profileName" placeholder="e.g. GT3 Dry" maxlength="32">
                     <button type="button" class="btn btn-outline" onclick="devSaveProfile()">Save Profile</button>
                 </div>
 
@@ -1342,7 +1342,7 @@
                 </div>
 
                 <div class="cal-meta-row" style="margin-bottom:var(--space-sm);">
-                    <label for="otaPass" class="panel-note">Update password</label>
+                    <label for="otaPass" class="panel-note">Device password</label>
                     <input type="password" id="otaPass" autocomplete="current-password" placeholder="required" style="max-width:170px;">
                 </div>
 
@@ -1595,7 +1595,11 @@
         }
 
         function pctToDzEnd(s, pct) {
-            return Math.round((pct / 100) * travelSpan(s));
+            const span = travelSpan(s);
+            // Never let the two deadzones eat the whole travel, or the pedal
+            // reads 0 everywhere and nothing explains why.
+            const room = Math.max(0, span - (s.dzStart || 0) - 10);
+            return Math.min(Math.round((pct / 100) * span), room);
         }
 
         function refreshTabUI() {
@@ -1616,8 +1620,28 @@
             }
         }
 
-        function btnSample(pedal, type) {
+        function flashBtn(btn, text) {
+            if (!btn) return;
+            const old = btn.textContent;
+            btn.textContent = text;
+            setTimeout(() => { btn.textContent = old; }, 1500);
+        }
+
+        function btnSample(btn, pedal, type) {
+            // rawValues only moves while frames arrive. Without a fresh frame
+            // this silently wrote 0 as the pedal's end point, which turns the
+            // pedal into a dead or reversed axis.
+            if (!wsLive || Date.now() - lastMsgAt > 500) {
+                flashBtn(btn, 'No live data');
+                return;
+            }
             const val = rawValues[pedal];
+            const other = type === 'min' ? state[pedal].max : state[pedal].min;
+            // Both ends on one reading leaves no travel at all.
+            if (Math.abs(val - other) < 50) {
+                flashBtn(btn, 'Too close');
+                return;
+            }
             if (type === 'min') {
                 document.getElementById(pedal + 'Min').value = val;
                 state[pedal].min = val;
@@ -1745,6 +1769,22 @@
             r.onload = (ev) => {
                 try {
                     const loaded = JSON.parse(ev.target.result);
+                    // Refuse a file the firmware would silently ignore, or the
+                    // UI would show one curve while the pedals use another.
+                    const isNum = v => typeof v === 'number' && isFinite(v);
+                    const bad = [];
+                    ['gas', 'brake', 'clutch'].forEach(p => {
+                        const src = loaded[p];
+                        if (!src) return;
+                        if (!Array.isArray(src.curve) || src.curve.length !== 11 || !src.curve.every(isNum)) bad.push(p + ' curve');
+                        if (!isNum(src.min) || !isNum(src.max)) bad.push(p + ' min/max');
+                        else if (src.min < 0 || src.max > 4095) bad.push(p + ' range');
+                        else if (Math.abs(src.max - src.min) < 50) bad.push(p + ' travel');
+                    });
+                    if (bad.length) {
+                        setFeedback('backupFeedback', 'File rejected: ' + bad.join(', ') + '.', 'bad');
+                        return;
+                    }
                     if (loaded.gas) Object.assign(state.gas, { autoZero: false }, loaded.gas);
                     if (loaded.brake) Object.assign(state.brake, { autoZero: false }, loaded.brake);
                     if (loaded.clutch) Object.assign(state.clutch, { autoZero: false }, loaded.clutch);
@@ -1817,7 +1857,7 @@
 
             await saveConfig(true);
             try {
-                const res = await fetch('/api/profiles/save?name=' + encodeURIComponent(name), { method: 'POST' });
+                const res = await apiFetch('/api/profiles/save?name=' + encodeURIComponent(name), { method: 'POST' });
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 selectedProfile = name.endsWith('.json') ? name : name + '.json';
                 listProfiles();
@@ -1830,7 +1870,7 @@
         async function devLoadProfile() {
             if (!selectedProfile) return setFeedback('profileFeedback', 'Select a profile from the list first.', 'bad');
             try {
-                const res = await fetch('/api/profiles/load?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
+                const res = await apiFetch('/api/profiles/load?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 await loadConfig();
                 setFeedback('profileFeedback', 'Loaded "' + selectedProfile.replace('.json', '') + '" and saved as active.', 'ok');
@@ -1851,7 +1891,7 @@
             }
             disarmDelete();
             try {
-                const res = await fetch('/api/profiles/delete?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
+                const res = await apiFetch('/api/profiles/delete?name=' + encodeURIComponent(selectedProfile), { method: 'POST' });
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const removed = selectedProfile.replace('.json', '');
                 selectedProfile = null;
@@ -1870,7 +1910,7 @@
             const hint = document.getElementById('autoCalHint');
             if (!autoCalRunning) {
                 try {
-                    const res = await fetch('/api/calibrate/start', { method: 'POST' });
+                    const res = await apiFetch('/api/calibrate/start', { method: 'POST' });
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     autoCalRunning = true;
                     btn.textContent = 'Stop & apply';
@@ -1882,7 +1922,7 @@
                 return;
             }
             try {
-                const res = await fetch('/api/calibrate/stop', { method: 'POST' });
+                const res = await apiFetch('/api/calibrate/stop', { method: 'POST' });
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const d = await res.json();
                 autoCalRunning = false;
@@ -2151,6 +2191,40 @@
             }
         }
 
+        // Anything that writes flash asks for a password. One field drives all
+        // of it (the same credentials as the OTA upload), remembered here.
+        let authPromptOpen = false;
+
+        function devicePassword() {
+            const el = document.getElementById('otaPass');
+            let pass = el && el.value ? el.value : '';
+            if (!pass) { try { pass = localStorage.getItem('g25OtaPass') || ''; } catch (e) { } }
+            return pass;
+        }
+
+        function authHeaders() {
+            const pass = devicePassword();
+            return pass ? { 'Authorization': 'Basic ' + btoa('admin:' + pass) } : {};
+        }
+
+        async function apiFetch(url, opts = {}) {
+            const withAuth = (headers) => fetch(url, {
+                ...opts,
+                headers: { ...(opts.headers || {}), ...headers }
+            });
+            let res = await withAuth(authHeaders());
+            if (res.status !== 401 || authPromptOpen) return res;
+
+            authPromptOpen = true;
+            const typed = window.prompt('Device password needed (default: g25ota)');
+            authPromptOpen = false;
+            if (!typed) return res;
+            try { localStorage.setItem('g25OtaPass', typed); } catch (e) { }
+            const field = document.getElementById('otaPass');
+            if (field) field.value = typed;
+            return withAuth(authHeaders());
+        }
+
         let liveUpdateTimer;
         function triggerLiveUpdate() {
             clearTimeout(liveUpdateTimer);
@@ -2173,7 +2247,7 @@
 
                 const url = (silent && !persist) ? '/api/config?persistent=false' : '/api/config';
 
-                const res = await fetch(url, {
+                const res = await apiFetch(url, {
                     method: 'POST',
                     body: JSON.stringify(payload),
                     headers: { 'Content-Type': 'text/plain' }

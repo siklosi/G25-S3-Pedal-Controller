@@ -306,6 +306,11 @@ The active config is roughly 600 bytes, so the NVS partition comfortably holds i
 - **Browser cache** - Try a hard refresh (Ctrl+F5) or incognito mode
 - **Hostname** - Try `http://g25-s3-pedals.local/` first, then the IP
 - **Check LittleFS** - Files should be in the `data/` folder before upload
+- **Missing interface** - If `index.html` is gone (erased or formatted partition) the device still serves a minimal page with an upload form, so a new `littlefs.bin` can be flashed over Wi-Fi instead of reaching for a USB cable
+
+### A Save Asks for a Password
+- The first **Save to Flash**, profile save or auto-calibration asks for the device password (`admin` / `g25ota` by default). Type it once; the browser remembers it.
+- To forget it, clear the `g25OtaPass` entry for this site in the browser's site data.
 
 ### `g25-s3-pedals.local` Does Not Resolve
 - **Windows**: install Apple Bonjour (bundled with iTunes) or use `ping g25-s3-pedals.local`
@@ -330,15 +335,17 @@ The active config is roughly 600 bytes, so the NVS partition comfortably holds i
 
 Once the firmware is flashed you never need a programming cable or to open the pedal housing again.
 
-**The upload endpoint is password protected** (HTTP Basic auth):
+**Anything that writes flash is password protected** (HTTP Basic auth) — the OTA upload, **Save to Flash**, device profiles and auto-calibration:
 - **User**: `admin`
 - **Password**: `g25ota`
 
-Change both in `src/main.cpp` (`OTA_USER` / `OTA_PASS`) before you share or publish your own build. This is a guard against a neighbour flashing your pedals, not real security — the rest of the UI stays open on the local network.
+The browser asks once and remembers it (it is kept in `localStorage`). Reading the page and live tuning are still open, so the sliders keep working without a password.
+
+Change both in `src/main.cpp` (`OTA_USER` / `OTA_PASS`) before you share or publish your own build. Note that the default is written in this public repository, so it keeps an idle neighbour out of your pedals — it is not real security.
 
 1. **Via Web Browser:**
    - Open `http://g25-s3-pedals.local/` → **Profiles & Firmware**
-   - Enter the update password (the browser remembers it)
+   - Enter the device password (the browser remembers it)
    - Select `.pio/build/esp32-s3-n16r8/firmware.bin` or `littlefs.bin`
    - Click **Upload & Flash** (the device flashes and auto-reboots in ~5 seconds)
 

@@ -28,10 +28,6 @@ public:
     
     void setConfig(PedalConfig config);
     PedalConfig getConfig();
-    
-    // Calibration helpers
-    void calibrateMin();
-    void calibrateMax();
 
 private:
     int _pin;
@@ -49,7 +45,6 @@ private:
     int _lastRawSample = 0;
     
     // Processing
-    int applyCurve(int inputPercentage);
     
     int _currentRaw = 0;
     int _currentOutput = 0;

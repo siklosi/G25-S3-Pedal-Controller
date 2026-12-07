@@ -154,11 +154,3 @@ void Pedal::setConfig(PedalConfig config) {
 }
 
 PedalConfig Pedal::getConfig() { return _config; }
-
-void Pedal::calibrateMin() {
-  _config.min = _currentRaw;
-  _effectiveMin = (float)_currentRaw;
-  _effectiveMinInit = true;
-}
-
-void Pedal::calibrateMax() { _config.max = _currentRaw; }
