@@ -315,6 +315,42 @@
             font-size: var(--text-xs);
         }
 
+        .btn-lg {
+            height: 44px;
+            padding: 0 var(--space-lg);
+            font-size: var(--text-base);
+            font-weight: 600;
+        }
+
+        /* Auto-calibration is the panel's primary action, so it reads as one */
+        .auto-cal-row {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-xs);
+            margin-bottom: var(--space-md);
+        }
+
+        .auto-cal-row .btn {
+            width: 100%;
+        }
+
+        .btn.is-armed {
+            background: var(--color-bad);
+            border-color: var(--color-bad);
+            color: var(--color-ink);
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            .btn.is-armed {
+                animation: cal-armed 1.8s ease-in-out infinite;
+            }
+        }
+
+        @keyframes cal-armed {
+            0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-bad) 55%, transparent); }
+            50% { box-shadow: 0 0 0 7px color-mix(in oklab, var(--color-bad) 0%, transparent); }
+        }
+
         /* Quick-Start Guide Strip */
         .guide-strip {
             display: grid;
@@ -1012,9 +1048,9 @@
                     <span class="panel-note">12-bit (0 to 4095)</span>
                 </div>
 
-                <div class="cal-meta-row" style="margin-bottom:var(--space-sm);">
-                    <button type="button" class="btn btn-outline btn-sm" id="btnAutoCal" onclick="toggleAutoCal()">Auto-calibrate</button>
-                    <span class="panel-note" id="autoCalHint" style="flex:1;margin-left:var(--space-sm);text-align:right;">Press each pedal through full travel.</span>
+                <div class="auto-cal-row">
+                    <button type="button" class="btn btn-lg" id="btnAutoCal" onclick="toggleAutoCal()">Auto-calibrate</button>
+                    <span class="panel-note" id="autoCalHint" style="text-align:center;">Feet off, then work all three pedals through full travel.</span>
                 </div>
 
                 <div class="pedal-list">
@@ -1209,11 +1245,11 @@
                             </div>
                             <div class="form-group">
                                 <label for="inpDzEnd">
-                                    <span>End deadzone</span>
-                                    <span class="panel-note">ADC counts</span>
+                                    <span>Max travel offset</span>
+                                    <span class="measured"><span id="lblDzEnd">0</span>%</span>
                                 </label>
-                                <input type="number" id="inpDzEnd" min="0" max="1000">
-                                <span class="field-help">Reaches 100% slightly before hitting the physical mechanical stop.</span>
+                                <input type="range" id="inpDzEnd" min="0" max="50" step="1">
+                                <span class="field-help">Reach 100% this much before the mechanical stop — handy on a brake with a rubber bump stop, or for a driver who cannot press hard. Back to 0 and the full calibrated travel is used again; min/max are never touched.</span>
                             </div>
                         </div>
 
@@ -1545,10 +1581,27 @@
             refreshTabUI();
         }
 
+        // dzEnd is stored in ADC counts but shown as a share of the travel,
+        // because "reach 100% a bit earlier" is how the user thinks about it.
+        function travelSpan(s) {
+            const span = Math.abs(s.max - s.min);
+            return span > 0 ? span : 1;
+        }
+
+        function dzEndToPct(s) {
+            return Math.round((s.dzEnd / travelSpan(s)) * 100);
+        }
+
+        function pctToDzEnd(s, pct) {
+            return Math.round((pct / 100) * travelSpan(s));
+        }
+
         function refreshTabUI() {
             const s = state[currentTab];
             document.getElementById('inpDzStart').value = s.dzStart;
-            document.getElementById('inpDzEnd').value = s.dzEnd;
+            const dzPct = dzEndToPct(s);
+            document.getElementById('inpDzEnd').value = dzPct;
+            document.getElementById('lblDzEnd').innerText = dzPct;
             document.getElementById('inpSmooth').value = s.smooth || 0;
             document.getElementById('lblSmooth').innerText = s.smooth || 0;
             document.getElementById('inpCeil').value = s.ceil || 100;
@@ -1606,8 +1659,6 @@
 
             const updateTabState = () => {
                 const s = state[currentTab];
-                s.dzStart = parseInt(document.getElementById('inpDzStart').value, 10) || 0;
-                s.dzEnd = parseInt(document.getElementById('inpDzEnd').value, 10) || 0;
                 s.smooth = parseInt(document.getElementById('inpSmooth').value, 10) || 0;
                 s.ceil = parseInt(document.getElementById('inpCeil').value, 10) || 100;
                 s.autoZero = document.getElementById('inpAutoZero').checked;
@@ -1617,8 +1668,21 @@
                 triggerLiveUpdate();
             };
 
-            document.getElementById('inpDzStart').onchange = updateTabState;
-            document.getElementById('inpDzEnd').onchange = updateTabState;
+            document.getElementById('inpDzStart').onchange = (e) => {
+                state[currentTab].dzStart = parseInt(e.target.value, 10) || 0;
+                setDirtyState(true);
+                triggerLiveUpdate();
+            };
+            // Recomputed only from its own slider: a small count value would
+            // otherwise round to 0% and be wiped by the next unrelated edit.
+            document.getElementById('inpDzEnd').oninput = (e) => {
+                const s = state[currentTab];
+                const pct = parseInt(e.target.value, 10) || 0;
+                s.dzEnd = pctToDzEnd(s, pct);
+                document.getElementById('lblDzEnd').innerText = pct;
+                setDirtyState(true);
+                triggerLiveUpdate();
+            };
             document.getElementById('inpSmooth').oninput = updateTabState;
             document.getElementById('inpCeil').oninput = updateTabState;
             document.getElementById('inpAutoZero').onchange = updateTabState;
@@ -1797,7 +1861,7 @@
                     if (!res.ok) throw new Error('HTTP ' + res.status);
                     autoCalRunning = true;
                     btn.textContent = 'Stop & apply';
-                    btn.classList.add('is-active');
+                    btn.classList.add('is-armed');
                     hint.textContent = 'Work throttle, brake and clutch through full travel, then hit Stop.';
                 } catch (e) {
                     hint.textContent = 'Could not arm calibration: ' + e.message;
@@ -1810,7 +1874,7 @@
                 const d = await res.json();
                 autoCalRunning = false;
                 btn.textContent = 'Auto-calibrate';
-                btn.classList.remove('is-active');
+                btn.classList.remove('is-armed');
 
                 const applied = [];
                 ['gas', 'brake', 'clutch'].forEach(p => {
@@ -1897,31 +1961,77 @@
         }
 
         // WEBSOCKET LIVE TELEMETRY
-        let ws;
+        let ws = null;
+        let wsRetry = null;
+        let wsLive = false;
+        let lastMsgAt = 0;
+
+        function renderWsStatus(state) {
+            const el = document.getElementById('wsStatus');
+            if (!el) return;
+            const label = el.querySelector('span');
+            const text = state === 'live' ? 'Live 20 Hz'
+                : state === 'connecting' ? 'Connecting…'
+                    : 'Disconnected';
+            el.classList.toggle('connected', state === 'live');
+            el.classList.toggle('disconnected', state !== 'live');
+            if (label && label.textContent !== text) label.textContent = text;
+        }
+
+        function scheduleWsRetry() {
+            if (wsRetry) return;
+            wsRetry = setTimeout(() => { wsRetry = null; connectWS(); }, 2000);
+        }
+
         function connectWS() {
+            if (wsRetry) { clearTimeout(wsRetry); wsRetry = null; }
+            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
             const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-            const url = `${proto}://${location.hostname}:81/`;
-            ws = new WebSocket(url);
+            renderWsStatus('connecting');
+            try {
+                ws = new WebSocket(`${proto}://${location.hostname}:81/`);
+            } catch (e) {
+                renderWsStatus('down');
+                scheduleWsRetry();
+                return;
+            }
+
             ws.onopen = () => {
-                const el = document.getElementById('wsStatus');
-                el.classList.remove('disconnected');
-                el.classList.add('connected');
-                el.querySelector('span').textContent = 'Live 20 Hz';
+                wsLive = true;
+                lastMsgAt = Date.now();
+                renderWsStatus('live');
             };
             ws.onmessage = (e) => {
+                lastMsgAt = Date.now();
+                if (!wsLive) { wsLive = true; renderWsStatus('live'); }
                 try {
                     const d = JSON.parse(e.data);
                     if (d.gas) updateLive(d);
                 } catch (err) { }
             };
+            ws.onerror = () => {
+                wsLive = false;
+                renderWsStatus('down');
+            };
             ws.onclose = () => {
-                const el = document.getElementById('wsStatus');
-                el.classList.remove('connected');
-                el.classList.add('disconnected');
-                el.querySelector('span').textContent = 'Reconnecting…';
-                setTimeout(connectWS, 2000);
+                wsLive = false;
+                renderWsStatus('down');
+                scheduleWsRetry();
             };
         }
+
+        // A device that reboots (e.g. while flashing) can leave the socket
+        // half-open, so onclose never fires and the badge keeps claiming
+        // "Live 20 Hz". Judge liveness by the data instead: 20 Hz arrives, so
+        // 1.5 s of silence means it is gone.
+        setInterval(() => {
+            if (wsLive && Date.now() - lastMsgAt > 1500) {
+                wsLive = false;
+                renderWsStatus('down');
+                try { if (ws) ws.close(); } catch (e) { }
+            }
+        }, 1000);
 
         function updateLive(d) {
             rawValues.gas = d.gas.r;
