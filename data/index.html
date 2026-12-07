@@ -1819,6 +1819,8 @@
                     if (r.applied) {
                         state[p].min = r.min;
                         state[p].max = r.max;
+                        if (typeof r.dzStart === 'number') state[p].dzStart = r.dzStart;
+                        if (typeof r.dzEnd === 'number') state[p].dzEnd = r.dzEnd;
                         applied.push(p);
                     }
                 });

@@ -65,6 +65,12 @@ volatile bool calActive = false;
 int calRest[3] = {0, 0, 0};                        // reading when Start was hit
 int calSeenMin[3] = {4095, 4095, 4095};
 int calSeenMax[3] = {0, 0, 0};
+// Resting noise band, sampled in the first moments after arming (feet off).
+// Without it "min" ends up on the lowest noise spike and the pedal never
+// actually reads 0 at rest.
+unsigned long calStartMs = 0;
+int calRestLo[3] = {0, 0, 0};
+int calRestHi[3] = {0, 0, 0};
 // A real pedal sweep covers thousands of counts. Anything smaller is noise
 // (an unplugged sensor floats and can wander ~150 counts), so it is refused
 // instead of being written in as "full travel".
@@ -271,7 +277,15 @@ void TaskSensor(void *pvParameters) {
     if (calActive) {
       int raws[3] = {pedalGas.getRaw(), pedalBrake.getRaw(),
                      pedalClutch.getRaw()};
+      // first 1000 ms are assumed to be the pedal at rest
+      bool warmup = (millis() - calStartMs) < 1000;
       for (int i = 0; i < 3; i++) {
+        if (warmup) {
+          if (raws[i] < calRestLo[i])
+            calRestLo[i] = raws[i];
+          if (raws[i] > calRestHi[i])
+            calRestHi[i] = raws[i];
+        }
         if (raws[i] < calSeenMin[i])
           calSeenMin[i] = raws[i];
         if (raws[i] > calSeenMax[i])
@@ -306,7 +320,10 @@ void handleCalibrateStart() {
   for (int i = 0; i < 3; i++) {
     calSeenMin[i] = 4095;
     calSeenMax[i] = 0;
+    calRestLo[i] = calRest[i];
+    calRestHi[i] = calRest[i];
   }
+  calStartMs = millis();
   calActive = true;
   if (configMutex != NULL)
     xSemaphoreGive(configMutex);
@@ -339,6 +356,8 @@ void handleCalibrateStop() {
     p["seenMin"] = mn;
     p["seenMax"] = mx;
     p["span"] = span;
+    p["restLo"] = calRestLo[i];
+    p["restHi"] = calRestHi[i];
 
     if (span < CAL_MIN_SPAN) {
       // Pedal barely moved (or was never touched): keep what it had.
@@ -351,12 +370,43 @@ void handleCalibrateStop() {
     bool restIsMin = abs(mn - calRest[i]) <= abs(mx - calRest[i]);
 
     PedalConfig c = pedals[i]->getConfig();
-    c.min = restIsMin ? mn : mx;
-    c.max = restIsMin ? mx : mn;
+
+    // The travel minimum is the lowest noise spike, but the pedal actually
+    // rests a little above it - which is exactly why a freshly calibrated
+    // pedal sits at 0.5% instead of 0. So put the 0% point on the TOP of the
+    // resting band (and on the bottom of it when the sensor is reversed):
+    // everything below it clamps to 0 and the loss of range is just the width
+    // of the noise, a handful of counts.
+    const int REST_BAND_MAX = 400; // wider than this = pedal was held, not resting
+    // Headroom sized from the noise actually measured, so a peak that shows up
+    // after the warm-up window still lands on 0 instead of 0.1%.
+    int spread = calRestHi[i] - calRestLo[i];
+    if (spread < 4)
+      spread = 4;
+    if (spread > 40)
+      spread = 40;
+    if (restIsMin) {
+      int rest = calRestHi[i] + spread;
+      if (rest - mn <= REST_BAND_MAX && rest < mx)
+        c.min = rest;
+      else
+        c.min = mn;
+      c.max = mx;
+    } else {
+      int rest = calRestLo[i] - spread;
+      if (mx - rest <= REST_BAND_MAX && rest > mn)
+        c.max = rest;
+      else
+        c.max = mx;
+      c.min = mn;
+    }
+
     pedals[i]->setConfig(c);
 
     p["min"] = c.min;
     p["max"] = c.max;
+    p["dzStart"] = c.deadzoneStart;
+    p["dzEnd"] = c.deadzoneEnd;
     p["applied"] = true;
     applied++;
   }
