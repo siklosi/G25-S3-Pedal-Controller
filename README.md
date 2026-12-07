@@ -374,6 +374,17 @@ Cancelling an upload, or losing Wi-Fi halfway, no longer leaves the pedals dead:
 - **USB VID**: 0x1209
 - **USB PID**: 0xABCD
 
+## 🧪 Testing
+
+The suites run against a live controller over the network and check the things that have actually broken before: settings that were silently not saved, a calibration taken from a stale reading, and a live-data badge that stayed green after the socket died.
+
+```powershell
+pwsh ./tests/run-tests.ps1              # both suites
+pwsh ./tests/run-tests.ps1 -SkipUi      # HTTP only, no browser needed
+```
+
+They are safe on a device in daily use: the configuration is snapshotted and restored, and test profiles are deleted. The exit code is the number of failed checks. See [tests/README.md](tests/README.md) for what is covered and what is not.
+
 ## 🤝 Contributing
 
 Contributions welcome! Please:
