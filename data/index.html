@@ -237,7 +237,8 @@
         }
 
         input[type="text"]:focus-visible,
-        input[type="number"]:focus-visible {
+        input[type="number"]:focus-visible,
+        input[type="password"]:focus-visible {
             outline: 2px solid var(--color-focus);
             outline-offset: -3px;
         }
@@ -589,7 +590,8 @@
         }
 
         input[type="number"],
-        input[type="text"] {
+        input[type="text"],
+        input[type="password"] {
             height: var(--control-h);
             background: var(--color-paper-3);
             border: var(--rule-hair) solid var(--color-muted);
@@ -1722,11 +1724,14 @@
 
         // PC EXPORT / IMPORT
         function downloadProfile() {
+            // state holds the three pedals only, so the custom curve slots have
+            // to be added explicitly or they are lost in the backup.
+            const payload = { ...state, customs: customCurves };
             const a = document.createElement('a');
-            a.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(state, null, 2));
+            a.href = 'data:application/json,' + encodeURIComponent(JSON.stringify(payload, null, 2));
             a.download = 'g25_profile.json';
             a.click();
-            setFeedback('backupFeedback', 'Exported g25_profile.json.', 'ok');
+            setFeedback('backupFeedback', 'Exported g25_profile.json, custom slots included.', 'ok');
         }
 
         function uploadProfile() {
@@ -1743,6 +1748,14 @@
                     if (loaded.gas) Object.assign(state.gas, { autoZero: false }, loaded.gas);
                     if (loaded.brake) Object.assign(state.brake, { autoZero: false }, loaded.brake);
                     if (loaded.clutch) Object.assign(state.clutch, { autoZero: false }, loaded.clutch);
+                    // Custom slots travel with the file too; older exports have none.
+                    if (Array.isArray(loaded.customs)) {
+                        loaded.customs.forEach((slot, i) => {
+                            if (i < 4 && Array.isArray(slot) && slot.length === 11) {
+                                customCurves[i] = slot.map(Number);
+                            }
+                        });
+                    }
                     refreshAllInputs();
                     setDirtyState(true);
                     triggerLiveUpdate();
