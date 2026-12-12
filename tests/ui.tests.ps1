@@ -126,6 +126,27 @@ try {
 "@ $true
     Assert-Equal "apiFetch sends the password (save accepted)" 200 $status
 
+    # --- a save must keep the icon while its label changes -----------------
+    # setBtnText swaps the label span; if it ever went back to textContent the
+    # SVG would be wiped on the first save.
+    $flow = Eval-Js @"
+(async () => {
+  const btn = document.getElementById('btnSaveFlash');
+  const before = btn.querySelectorAll('svg').length;
+  saveConfig(false);
+  await new Promise(r => setTimeout(r, 1600));
+  const label = btn.querySelector('.btn-label');
+  return JSON.stringify({ before: before, after: btn.querySelectorAll('svg').length, label: label ? label.textContent : 'NO-LABEL' });
+})()
+"@ $true
+    $flowOk = $false; $flowDetail = $flow
+    try {
+        $f = $flow | ConvertFrom-Json
+        $flowOk = ($f.before -eq 1) -and ($f.after -eq 1) -and ($f.label -eq 'Save to Flash')
+        $flowDetail = "before=$($f.before) after=$($f.after) label='$($f.label)'"
+    } catch { }
+    Assert-True "a save keeps the button icon and restores its label" $flowOk -Detail $flowDetail
+
     # --- export carries the custom slots ------------------------------------
     $exported = Eval-Js @"
 (() => {
