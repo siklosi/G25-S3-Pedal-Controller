@@ -1,11 +1,11 @@
 # G25 S3 Pedal Controller
 
 <p align="center">
-<img width="1200" alt="Web UI — Calibrate &amp; Tune" src="docs/screenshots/webui-tuning.png" />
+<img width="1200" alt="Web UI — Calibrate &amp; Tune" src="docs/screenshots/webui-tuning-v2.png" />
 </p>
 
 <p align="center">
-<img width="1200" alt="Web UI — Profiles &amp; Firmware" src="docs/screenshots/webui-device.png" />
+<img width="1200" alt="Web UI — Profiles &amp; Firmware" src="docs/screenshots/webui-device-v2.png" />
 </p>
 
 <p align="center">
